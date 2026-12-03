@@ -91,7 +91,41 @@ function makeElement({R,L,D,r,longArc}){
 }
 function rotatePoint(p,a){const c=Math.cos(a),s=Math.sin(a);return{x:p.x*c-p.y*s,y:p.x*s+p.y*c}}
 function rotateAround(p,pivot,a){const q={x:p.x-pivot.x,y:p.y-pivot.y},r=rotatePoint(q,a);return{x:r.x+pivot.x,y:r.y+pivot.y}}
-function buildGeometry(){const v=values(),el=makeElement({...v,longArc:$('longArc').checked}),items=[],elementAngle=finite($('elementRotation').value,0)*Math.PI/180,pivot={x:0,y:v.R+v.D/2};if(!el.valid)return{v,el,items,pivot,elementAngle};for(let i=0;i<v.N;i++){const ang=(i/v.N)*TAU*($('mirror').checked?-1:1),pts=el.points.map(p=>rotatePoint(rotateAround(p,pivot,elementAngle),ang));items.push({points:pts,angle:ang})}return{v,el,items,pivot,elementAngle}}
+function buildGeometry(){
+ const v=values(),el=makeElement({...v,longArc:$('longArc').checked}),items=[];
+ const elementAngle=finite($('elementRotation').value,0)*Math.PI/180;
+ const pivot={x:0,y:v.R+v.D/2},direction=$('mirror').checked?-1:1;
+ if(!el.valid)return{v,el,items,pivot,elementAngle,segmentCount:1,segmentSize:0,remainder:0};
+ // Für größere Kränze wird ein Grundsegment berechnet und anschließend um
+ // ganzzahlige Elementabstände gedreht. Die Reihenfolge bleibt global 0..N-1.
+ // Ein Restblock wird regulär berechnet; dadurch funktionieren auch Primzahlen.
+ const segmentCount=v.N>=20?Math.min(10,Math.floor(v.N/2)):1;
+ const segmentSize=Math.floor(v.N/segmentCount);
+ const repeatedCount=segmentCount*segmentSize;
+ const remainder=v.N-repeatedCount;
+ const templates=[];
+ const makeItem=i=>{
+  const angle=(i/v.N)*TAU*direction;
+  const points=el.points.map(p=>rotatePoint(rotateAround(p,pivot,elementAngle),angle));
+  return{points,angle};
+ };
+ for(let i=0;i<segmentSize;i++)templates.push(makeItem(i));
+ if(segmentCount===1){
+  items.push(...templates);
+ }else{
+  for(let segment=0;segment<segmentCount;segment++){
+   const blockAngle=segment*segmentSize/v.N*TAU*direction;
+   const c=Math.cos(blockAngle),s=Math.sin(blockAngle);
+   for(let local=0;local<segmentSize;local++){
+    const base=templates[local];
+    const points=segment===0?base.points:base.points.map(p=>({x:p.x*c-p.y*s,y:p.x*s+p.y*c}));
+    items.push({points,angle:base.angle+blockAngle});
+   }
+  }
+  for(let i=repeatedCount;i<v.N;i++)items.push(makeItem(i));
+ }
+ return{v,el,items,pivot,elementAngle,segmentCount,segmentSize,remainder};
+}
 // Rasterize ONE unrotated spike, then classify the outside by a 4-connected flood fill.
 // Contour pixels are barriers; every pixel not reachable from the padded upper-left
 // corner belongs to the spike's fill (including the contour, which is covered later).
@@ -275,7 +309,7 @@ function drawFallback(g,t,w,h,raster){
  drawStats={vertices:0,triangles:0,failed:0};
 }
 function drawGuides(g,t,w,h){const c=$('overlay'),ctx=c.getContext('2d');ctx.clearRect(0,0,w,h);if(!$('showGuides').checked||!g.el.valid)return;const s=c.width/Math.max(1,$('stage').clientWidth);ctx.save();ctx.strokeStyle='rgba(70,90,110,.48)';ctx.lineWidth=s;ctx.setLineDash([6*s,5*s]);ctx.beginPath();ctx.arc(t.cx,t.cy,g.v.R*t.scale,0,TAU);ctx.stroke();ctx.setLineDash([]);ctx.beginPath();ctx.moveTo(t.cx,t.cy);ctx.lineTo(t.cx,t.cy-g.v.D*t.scale);ctx.stroke();ctx.fillStyle='#52687a';ctx.beginPath();ctx.arc(t.cx,t.cy,3*s,0,TAU);ctx.fill();ctx.restore()}
-function render(){sizeCanvases();const g=buildGeometry(),w=$('glCanvas').width,h=$('glCanvas').height,t=fitTransform(g,w,h);let raster=null;lastGeometry=g;if(g.el.valid){raster=getFilledElementRaster(g.el.points,t.scale);const useGL=!!gl;if(useGL){$('glCanvas').classList.remove('hidden');$('fallbackCanvas').classList.add('hidden');try{drawGL(g,t,w,h,raster)}catch(e){glError='WebGL-Komposition: '+e.message;$('glCanvas').classList.add('hidden');$('fallbackCanvas').classList.remove('hidden');drawFallback(g,t,w,h,raster)}}else{$('glCanvas').classList.add('hidden');$('fallbackCanvas').classList.remove('hidden');drawFallback(g,t,w,h,raster)}}else{$('glCanvas').classList.add('hidden');$('fallbackCanvas').classList.remove('hidden');drawFallback({...g,items:[]},t,w,h,{canvas:document.createElement('canvas'),drawMinX:0,drawMaxY:0,worldWidth:1,worldHeight:1});$('fallbackCanvas').getContext('2d').fillStyle=$('backgroundColor').value;$('fallbackCanvas').getContext('2d').fillRect(0,0,w,h);drawStats={vertices:0,triangles:0,failed:0}}
+function render(){const renderStart=performance.now();sizeCanvases();const g=buildGeometry(),w=$('glCanvas').width,h=$('glCanvas').height,t=fitTransform(g,w,h);let raster=null;lastGeometry=g;if(g.el.valid){raster=getFilledElementRaster(g.el.points,t.scale);const useGL=!!gl;if(useGL){$('glCanvas').classList.remove('hidden');$('fallbackCanvas').classList.add('hidden');try{drawGL(g,t,w,h,raster)}catch(e){glError='WebGL-Komposition: '+e.message;$('glCanvas').classList.add('hidden');$('fallbackCanvas').classList.remove('hidden');drawFallback(g,t,w,h,raster)}}else{$('glCanvas').classList.add('hidden');$('fallbackCanvas').classList.remove('hidden');drawFallback(g,t,w,h,raster)}}else{$('glCanvas').classList.add('hidden');$('fallbackCanvas').classList.remove('hidden');drawFallback({...g,items:[]},t,w,h,{canvas:document.createElement('canvas'),drawMinX:0,drawMaxY:0,worldWidth:1,worldHeight:1});$('fallbackCanvas').getContext('2d').fillStyle=$('backgroundColor').value;$('fallbackCanvas').getContext('2d').fillRect(0,0,w,h);drawStats={vertices:0,triangles:0,failed:0}}
  drawGuides(g,t,w,h);const msg=[];if(!g.el.valid)msg.push(`Seitenradius zu klein. Mindestbetrag |r|: ${g.el.minRadius.toFixed(1)} px.`);else msg.push(`Geometrisch gültig · ${g.v.N} Elemente · Außenfläche per Flood Fill bestimmt.`);$('status').textContent=msg.join(' ');$('status').classList.toggle('error',!g.el.valid);$('diagnostics').textContent=`Renderer: ${$('glCanvas').classList.contains('hidden')?'Canvas-2D-Fallback':renderer}
 Füllmethode: Flood Fill (ein Element, 4er-Nachbarschaft; Textur-Y ohne Flip)
 Füllmasken-Cache: ${rasterCache.last} · Treffer ${rasterCache.hits} · Neuberechnungen ${rasterCache.misses}\nWebGL-Ressourcen: ${glResources.allocations} Allokationen · ${glResources.textureUploads} Textur-Uploads · ${glResources.resizes} Größenanpassungen
@@ -285,11 +319,12 @@ Mischmodus: ${$('blendMode').value}
 WebGL-Hinweis: ${glError||'–'}
 Elementrotation: ${$('elementRotation').value}° um den Mittelpunkt der Achse Spitze–Basis
 Elemente: ${g.items.length}
+Geometrie-Segmente: ${g.segmentCount} × ${g.segmentSize} · Rest ${g.remainder}
 Konturpunkte: ${g.el.points.length}
 Flood-Fill-Textur: ${g.el.valid?`${raster.width} × ${raster.height} px bei ${raster.scale.toFixed(2)}×`:'–'}
 Canvas: ${w} × ${h} px
 Vorschau-Auflösung: ${$('previewQuality').selectedOptions[0].text} · effektiv ${renderScale.toFixed(2)}× CSS-Pixel
-Basiswinkel: ${(2*g.el.beta*180/Math.PI).toFixed(2)}°`}
+Basiswinkel: ${(2*g.el.beta*180/Math.PI).toFixed(2)}°\nRenderzeit: ${(performance.now()-renderStart).toFixed(2)} ms`}
 function bindPair(nid,rid){const n=$(nid),r=$(rid);n.addEventListener('input',()=>{if(n.value!==''){r.value=n.value;render()}});r.addEventListener('input',()=>{n.value=r.value;render()})}
 for(const [n,r] of [['count','countRange'],['innerRadius','innerRadiusRange'],['baseLength','baseLengthRange'],['tipDistance','tipDistanceRange'],['sideRadius','sideRadiusRange']])bindPair(n,r);
 for(const id of ['mirror','longArc','fillColor','gradientEnd','gradientEnabled','outlineColor','backgroundColor','blendMode','showGuides','opacity','elementRotation','previewQuality'])$(id).addEventListener('input',()=>{if(id==='opacity')$('opacityValue').textContent=$('opacity').value+' %';if(id==='elementRotation')$('rotationValue').textContent=$('elementRotation').value+'°';render()});
