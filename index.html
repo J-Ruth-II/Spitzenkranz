@@ -46,7 +46,7 @@
 </div></main>
 <script>
 'use strict';
-const VERSION='0.2.2', BUILD_DATE='2026-12-03';
+const VERSION='0.2.4', BUILD_DATE='2026-12-03';
 const $=id=>document.getElementById(id);
 const defaults={count:28,innerRadius:260,baseLength:150,tipDistance:300,sideRadius:220,fillColor:'#dce8f4',gradientEnd:'#244c72',outlineColor:'#244c72',backgroundColor:'#ffffff'};
 let gl=null,program=null,renderer='WebGL 1',glError='',drawStats={vertices:0,triangles:0,failed:0};
@@ -125,18 +125,71 @@ function lerpColor(a,b,t){const aa=[parseInt(a.slice(1,3),16),parseInt(a.slice(3
 function elementColor(i,n){return $('gradientEnabled').checked?lerpColor($('fillColor').value,$('gradientEnd').value,n<=1?0:i/(n-1)):$('fillColor').value}
 function blendOperation(){return ({normal:'source-over',add:'lighter',multiply:'multiply',difference:'difference'})[$('blendMode').value]||'source-over'}
 function tintRaster(raster,color){const c=document.createElement('canvas');c.width=raster.width;c.height=raster.height;const x=c.getContext('2d');x.drawImage(raster.canvas,0,0);x.globalCompositeOperation='source-in';x.fillStyle=color;x.fillRect(0,0,c.width,c.height);return c}
-function drawGL(g,t,w,h,raster){gl.useProgram(program);gl.viewport(0,0,w,h);const bg=hexRgb($('backgroundColor').value);gl.clearColor(...bg,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.STENCIL_BUFFER_BIT);gl.uniform2f(gl.getUniformLocation(program,'resolution'),w,h);
- const pLoc=gl.getAttribLocation(program,'p'),uvLoc=gl.getAttribLocation(program,'uv'),pbuf=gl.createBuffer(),uvbuf=gl.createBuffer(),texture=gl.createTexture();
- gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,raster.canvas);
- gl.uniform1i(gl.getUniformLocation(program,'tex'),0);gl.blendFunc(gl.SRC_ALPHA,$('blendMode').value==='add'?gl.ONE:gl.ONE_MINUS_SRC_ALPHA);
+function drawGL(g,t,w,h,raster){
+ gl.useProgram(program);gl.viewport(0,0,w,h);
+ const mode=$('blendMode').value,bg=hexRgb($('backgroundColor').value),opacity=clampInt($('opacity').value,0,100,100)/100;
+ const pLoc=gl.getAttribLocation(program,'p'),uvLoc=gl.getAttribLocation(program,'uv');
+ const pbuf=gl.createBuffer(),uvbuf=gl.createBuffer(),maskTexture=gl.createTexture();
+ gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,maskTexture);
+ gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,raster.canvas);
+ gl.uniform1i(gl.getUniformLocation(program,'tex'),0);
  function setPositions(arr){gl.bindBuffer(gl.ARRAY_BUFFER,pbuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(arr),gl.STREAM_DRAW);gl.vertexAttribPointer(pLoc,2,gl.FLOAT,false,0,0)}
  function setUvs(arr){gl.bindBuffer(gl.ARRAY_BUFFER,uvbuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(arr),gl.STREAM_DRAW);gl.vertexAttribPointer(uvLoc,2,gl.FLOAT,false,0,0)}
- let vertices=0;
- for(let index=0;index<g.items.length;index++){const item=g.items[index],corners=[{x:raster.drawMinX,y:raster.drawMinY},{x:raster.drawMaxX,y:raster.drawMinY},{x:raster.drawMinX,y:raster.drawMaxY},{x:raster.drawMaxX,y:raster.drawMaxY}].map(p=>rotatePoint(rotateAround(p,g.pivot,g.elementAngle),item.angle));const q=screenPoints(corners,t),quad=[q[0],q[1],q[2],q[2],q[1],q[3]],pos=[];for(const p of quad)pos.push(p.x,p.y);
-  setPositions(pos);setUvs([0,1,1,1,0,0,0,0,1,1,1,0]);const f=hexRgb(elementColor(index,g.items.length));gl.uniform4f(gl.getUniformLocation(program,'color'),f[0],f[1],f[2],1);gl.uniform1f(gl.getUniformLocation(program,'useTexture'),1);gl.drawArrays(gl.TRIANGLES,0,6);vertices+=6;
-  const sp=screenPoints(item.points,t),line=[];for(const p of sp)line.push(p.x,p.y);line.push(sp[0].x,sp[0].y);setPositions(line);setUvs(new Array(line.length).fill(0));const o=hexRgb($('outlineColor').value);gl.uniform4f(gl.getUniformLocation(program,'color'),o[0],o[1],o[2],1);gl.uniform1f(gl.getUniformLocation(program,'useTexture'),0);gl.drawArrays(gl.LINE_STRIP,0,line.length/2);
+ const uvQuad=[0,1,1,1,0,0,0,0,1,1,1,0],fullQuad=[-1,-1,1,-1,-1,1,-1,1,1,-1,1,1];
+ function drawElementSource(item,index,alpha){
+  const corners=[{x:raster.drawMinX,y:raster.drawMinY},{x:raster.drawMaxX,y:raster.drawMinY},{x:raster.drawMinX,y:raster.drawMaxY},{x:raster.drawMaxX,y:raster.drawMaxY}].map(p=>rotatePoint(rotateAround(p,g.pivot,g.elementAngle),item.angle));
+  const q=screenPoints(corners,t),quad=[q[0],q[1],q[2],q[2],q[1],q[3]],pos=[];for(const p of quad)pos.push(p.x,p.y);
+  setPositions(pos);setUvs(uvQuad);
+  const f=hexRgb(elementColor(index,g.items.length));gl.uniform4f(gl.getUniformLocation(program,'color'),f[0],f[1],f[2],alpha);
+  gl.uniform1f(gl.getUniformLocation(program,'useTexture'),1);gl.drawArrays(gl.TRIANGLES,0,6);
+  const sp=screenPoints(item.points,t),line=[];for(const p of sp)line.push(p.x,p.y);line.push(sp[0].x,sp[0].y);
+  setPositions(line);setUvs(new Array(line.length).fill(0));const o=hexRgb($('outlineColor').value);
+  gl.uniform4f(gl.getUniformLocation(program,'color'),o[0],o[1],o[2],alpha);gl.uniform1f(gl.getUniformLocation(program,'useTexture'),0);
+  gl.drawArrays(gl.LINE_STRIP,0,line.length/2);
  }
- gl.deleteTexture(texture);gl.deleteBuffer(pbuf);gl.deleteBuffer(uvbuf);drawStats={vertices,triangles:0,failed:0};}
+ gl.uniform2f(gl.getUniformLocation(program,'resolution'),w,h);
+ let vertices=0;
+ if(mode==='difference'){
+  // Difference needs the previous destination color. Each element is first
+  // rendered to a transparent layer, then composited with a ping-pong pass.
+  const compVS='attribute vec2 p;varying vec2 vUV;void main(){vUV=p*0.5+0.5;gl_Position=vec4(p,0.0,1.0);}';
+  const compFS='precision mediump float;uniform sampler2D previousImage;uniform sampler2D elementImage;uniform float opacity;uniform float copyOnly;varying vec2 vUV;void main(){vec4 dst=texture2D(previousImage,vUV);if(copyOnly>0.5){gl_FragColor=dst;return;}vec4 layer=texture2D(elementImage,vUV);float a=clamp(layer.a*opacity,0.0,1.0);vec3 src=layer.a>0.00001?layer.rgb/layer.a:vec3(0.0);vec3 diff=abs(dst.rgb-src);gl_FragColor=vec4(mix(dst.rgb,diff,a),1.0);}';
+  function makeProgram(vsSource,fsSource){function compile(type,source){const sh=gl.createShader(type);gl.shaderSource(sh,source);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));return sh}const pr=gl.createProgram();gl.attachShader(pr,compile(gl.VERTEX_SHADER,vsSource));gl.attachShader(pr,compile(gl.FRAGMENT_SHADER,fsSource));gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(pr));return pr}
+  const compProgram=makeProgram(compVS,compFS),cpLoc=gl.getAttribLocation(compProgram,'p'),prevLoc=gl.getUniformLocation(compProgram,'previousImage'),layerLoc=gl.getUniformLocation(compProgram,'elementImage'),opLoc=gl.getUniformLocation(compProgram,'opacity'),copyLoc=gl.getUniformLocation(compProgram,'copyOnly');
+  function target(){const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);const fb=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('WebGL-Framebuffer nicht vollständig.');return{tex,fb}}
+  const source=target(),a=target(),b=target();let previous=a,next=b;
+  gl.bindFramebuffer(gl.FRAMEBUFFER,previous.fb);gl.clearColor(bg[0],bg[1],bg[2],1);gl.clear(gl.COLOR_BUFFER_BIT);
+  for(let index=0;index<g.items.length;index++){
+   gl.bindFramebuffer(gl.FRAMEBUFFER,source.fb);gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+   gl.enable(gl.BLEND);gl.blendEquation(gl.FUNC_ADD);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+   gl.useProgram(program);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,maskTexture);gl.uniform1i(gl.getUniformLocation(program,'tex'),0);gl.uniform2f(gl.getUniformLocation(program,'resolution'),w,h);
+   drawElementSource(g.items[index],index,1);vertices+=6;
+   gl.bindFramebuffer(gl.FRAMEBUFFER,next.fb);gl.disable(gl.BLEND);gl.useProgram(compProgram);gl.viewport(0,0,w,h);
+   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,previous.tex);gl.uniform1i(prevLoc,0);
+   gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,source.tex);gl.uniform1i(layerLoc,1);
+   gl.uniform1f(opLoc,opacity);gl.uniform1f(copyLoc,0);
+   gl.enableVertexAttribArray(cpLoc);gl.bindBuffer(gl.ARRAY_BUFFER,pbuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(fullQuad),gl.STREAM_DRAW);gl.vertexAttribPointer(cpLoc,2,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,6);
+   const swap=previous;previous=next;next=swap;
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,w,h);gl.disable(gl.BLEND);gl.useProgram(compProgram);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,previous.tex);gl.uniform1i(prevLoc,0);gl.uniform1f(copyLoc,1);gl.uniform1f(opLoc,1);
+  gl.enableVertexAttribArray(cpLoc);gl.bindBuffer(gl.ARRAY_BUFFER,pbuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(fullQuad),gl.STREAM_DRAW);gl.vertexAttribPointer(cpLoc,2,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,6);
+  for(const x of [source,a,b]){gl.deleteFramebuffer(x.fb);gl.deleteTexture(x.tex)}gl.deleteProgram(compProgram);
+ }else{
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.clearColor(bg[0],bg[1],bg[2],1);gl.clear(gl.COLOR_BUFFER_BIT|gl.STENCIL_BUFFER_BIT);
+  gl.enable(gl.BLEND);gl.blendEquation(gl.FUNC_ADD);
+  if(mode==='multiply')gl.blendFuncSeparate(gl.DST_COLOR,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+  else if(mode==='add')gl.blendFunc(gl.SRC_ALPHA,gl.ONE);
+  else gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+  gl.useProgram(program);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,maskTexture);gl.uniform1i(gl.getUniformLocation(program,'tex'),0);gl.uniform2f(gl.getUniformLocation(program,'resolution'),w,h);
+  for(let index=0;index<g.items.length;index++){drawElementSource(g.items[index],index,opacity);vertices+=6}
+ }
+ gl.deleteTexture(maskTexture);gl.deleteBuffer(pbuf);gl.deleteBuffer(uvbuf);
+ drawStats={vertices,triangles:0,failed:0};
+}
 function drawFallback(g,t,w,h,raster){
  const c=$('fallbackCanvas'),ctx=c.getContext('2d');
  const bg=$('backgroundColor').value,opacity=clampInt($('opacity').value,0,100,100)/100,mode=blendOperation();
@@ -158,12 +211,13 @@ function drawFallback(g,t,w,h,raster){
  drawStats={vertices:0,triangles:0,failed:0};
 }
 function drawGuides(g,t,w,h){const c=$('overlay'),ctx=c.getContext('2d');ctx.clearRect(0,0,w,h);if(!$('showGuides').checked||!g.el.valid)return;const s=window.devicePixelRatio||1;ctx.save();ctx.strokeStyle='rgba(70,90,110,.48)';ctx.lineWidth=s;ctx.setLineDash([6*s,5*s]);ctx.beginPath();ctx.arc(t.cx,t.cy,g.v.R*t.scale,0,TAU);ctx.stroke();ctx.setLineDash([]);ctx.beginPath();ctx.moveTo(t.cx,t.cy);ctx.lineTo(t.cx,t.cy-g.v.D*t.scale);ctx.stroke();ctx.fillStyle='#52687a';ctx.beginPath();ctx.arc(t.cx,t.cy,3*s,0,TAU);ctx.fill();ctx.restore()}
-function render(){sizeCanvases();const g=buildGeometry(),w=$('glCanvas').width,h=$('glCanvas').height,t=fitTransform(g,w,h);let raster=null;lastGeometry=g;if(g.el.valid){raster=createFilledElementRaster(g.el.points,t.scale);const useGL=!!gl&&['normal','add'].includes($('blendMode').value)&&Number($('opacity').value)===100;if(useGL){$('glCanvas').classList.remove('hidden');$('fallbackCanvas').classList.add('hidden');drawGL(g,t,w,h,raster)}else{$('glCanvas').classList.add('hidden');$('fallbackCanvas').classList.remove('hidden');drawFallback(g,t,w,h,raster)}}else{$('glCanvas').classList.add('hidden');$('fallbackCanvas').classList.remove('hidden');drawFallback({...g,items:[]},t,w,h,{canvas:document.createElement('canvas'),drawMinX:0,drawMaxY:0,worldWidth:1,worldHeight:1});$('fallbackCanvas').getContext('2d').fillStyle=$('backgroundColor').value;$('fallbackCanvas').getContext('2d').fillRect(0,0,w,h);drawStats={vertices:0,triangles:0,failed:0}}
- drawGuides(g,t,w,h);const msg=[];if(!g.el.valid)msg.push(`Seitenradius zu klein. Mindestbetrag |r|: ${g.el.minRadius.toFixed(1)} px.`);else msg.push(`Geometrisch gültig · ${g.v.N} Elemente · Außenfläche per Flood Fill bestimmt.`);$('status').textContent=msg.join(' ');$('status').classList.toggle('error',!g.el.valid);$('diagnostics').textContent=`Renderer: ${$('glCanvas').classList.contains('hidden')?'Canvas-2D-Komposition':renderer}
+function render(){sizeCanvases();const g=buildGeometry(),w=$('glCanvas').width,h=$('glCanvas').height,t=fitTransform(g,w,h);let raster=null;lastGeometry=g;if(g.el.valid){raster=createFilledElementRaster(g.el.points,t.scale);const useGL=!!gl;if(useGL){$('glCanvas').classList.remove('hidden');$('fallbackCanvas').classList.add('hidden');try{drawGL(g,t,w,h,raster)}catch(e){glError='WebGL-Komposition: '+e.message;$('glCanvas').classList.add('hidden');$('fallbackCanvas').classList.remove('hidden');drawFallback(g,t,w,h,raster)}}else{$('glCanvas').classList.add('hidden');$('fallbackCanvas').classList.remove('hidden');drawFallback(g,t,w,h,raster)}}else{$('glCanvas').classList.add('hidden');$('fallbackCanvas').classList.remove('hidden');drawFallback({...g,items:[]},t,w,h,{canvas:document.createElement('canvas'),drawMinX:0,drawMaxY:0,worldWidth:1,worldHeight:1});$('fallbackCanvas').getContext('2d').fillStyle=$('backgroundColor').value;$('fallbackCanvas').getContext('2d').fillRect(0,0,w,h);drawStats={vertices:0,triangles:0,failed:0}}
+ drawGuides(g,t,w,h);const msg=[];if(!g.el.valid)msg.push(`Seitenradius zu klein. Mindestbetrag |r|: ${g.el.minRadius.toFixed(1)} px.`);else msg.push(`Geometrisch gültig · ${g.v.N} Elemente · Außenfläche per Flood Fill bestimmt.`);$('status').textContent=msg.join(' ');$('status').classList.toggle('error',!g.el.valid);$('diagnostics').textContent=`Renderer: ${$('glCanvas').classList.contains('hidden')?'Canvas-2D-Fallback':renderer}
 Füllmethode: Flood Fill (ein Element, 4er-Nachbarschaft; Textur-Y ohne Flip)
 Deckkraft: ${$('opacity').value}% (pro Element)
 Farbverlauf: ${$('gradientEnabled').checked?'aktiv':'aus'}
 Mischmodus: ${$('blendMode').value}
+WebGL-Hinweis: ${glError||'–'}
 Elementrotation: ${$('elementRotation').value}° um den Mittelpunkt der Achse Spitze–Basis
 Elemente: ${g.items.length}
 Konturpunkte: ${g.el.points.length}
