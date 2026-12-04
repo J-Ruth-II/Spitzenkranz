@@ -15,7 +15,7 @@
 </style>
 </head>
 <body><main>
-<header><h1>Spitzenkranz</h1><span class="version" id="versionLabel">Version 0.3.0alpha · 2026-12-04</span></header>
+<header><h1>Spitzenkranz</h1><span class="version" id="versionLabel">Version 0.3.0 · 2026-12-04</span></header>
 <p class="intro">Geometrischer Kranz aus gleichmäßig angeordneten, kreisbogenbegrenzten Elementen.</p>
 <div class="layout">
 <section class="panel"><h2>Vorschau</h2><div class="stage" id="stage"><canvas id="glCanvas"></canvas><canvas id="fallbackCanvas" class="hidden"></canvas><canvas id="overlay"></canvas></div><div id="status" class="status" role="status">Initialisiere Renderer …</div><div id="diagnostics" class="diag"></div><div class="actions"><button id="exportPng" class="primary">PNG exportieren</button><button id="exportSvg">SVG exportieren</button><button id="exportPdf">PDF / Drucken</button></div><p class="note">Die Elemente werden aus zwei Seitenkreisbögen und einem Basisbogen auf dem gedachten Innenkreis aufgebaut. Der Innenkreis selbst wird nicht gezeichnet.</p></section>
@@ -55,7 +55,7 @@
 </div></main>
 <script>
 'use strict';
-const VERSION='0.3.0alpha', BUILD_DATE='2026-12-04';
+const VERSION='0.3.0', BUILD_DATE='2026-12-04';
 const $=id=>document.getElementById(id);
 const defaults={count:28,innerRadius:260,baseLength:150,tipDistance:300,sideRadius:220,fillColor:'#dce8f4',gradientEnd:'#244c72',outlineColor:'#244c72',backgroundColor:'#ffffff'};
 let gl=null,program=null,glLocations=null,renderer='WebGL 1',glError='',drawStats={vertices:0,triangles:0,failed:0};
