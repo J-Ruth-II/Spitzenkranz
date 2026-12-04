@@ -21,13 +21,13 @@
 <section class="panel"><h2>Vorschau</h2><div class="stage" id="stage"><canvas id="glCanvas"></canvas><canvas id="fallbackCanvas" class="hidden"></canvas><canvas id="overlay"></canvas></div><div id="status" class="status" role="status">Initialisiere Renderer …</div><div id="diagnostics" class="diag"></div><div class="actions"><button id="exportPng" class="primary">PNG exportieren</button><button id="exportSvg">SVG exportieren</button><button id="exportPdf">PDF / Drucken</button></div><p class="note">Die Elemente werden aus zwei Seitenkreisbögen und einem Basisbogen auf dem gedachten Innenkreis aufgebaut. Der Innenkreis selbst wird nicht gezeichnet.</p></section>
 <section class="panel"><h2>Einstellungen</h2><div class="controls">
 <div class="group"><h3>Anordnung</h3>
-<div class="control"><label for="count">Elementanzahl N</label><input id="count" type="number" min="1" max="720" step="1" value="28"><input id="countRange" type="range" min="1" max="720" step="1" value="28"></div>
-<div class="control"><label for="innerRadius">Innenradius R <span class="unit">px</span></label><input id="innerRadius" type="number" min="1" max="3000" step="1" value="260"><input id="innerRadiusRange" type="range" min="1" max="1000" step="1" value="260"></div>
+<div class="control"><label for="count">Elementanzahl N</label><input id="count" type="number" min="1" max="1024" step="1" value="8"><input id="countRange" type="range" min="1" max="1024" step="1" value="8"></div>
+<div class="control"><label for="innerRadius">Innenradius R <span class="unit">px</span></label><input id="innerRadius" type="number" min="1" max="3000" step="1" value="130"><input id="innerRadiusRange" type="range" min="1" max="1000" step="1" value="130"></div>
 <div class="check"><input id="mirror" type="checkbox"><label for="mirror">Anordnungsrichtung umkehren</label></div>
 </div>
 <div class="group"><h3>Elementgeometrie</h3>
-<div class="control"><label for="baseLength">Basisbogenlänge L <span class="unit">px</span></label><input id="baseLength" type="number" min="0" max="5000" step="1" value="150"><input id="baseLengthRange" type="range" min="0" max="1500" step="1" value="150"></div>
-<div class="control"><label for="tipDistance">Spitzenabstand D <span class="unit">px</span></label><input id="tipDistance" type="number" min="0" max="3000" step="1" value="300"><input id="tipDistanceRange" type="range" min="0" max="1200" step="1" value="300"></div>
+<div class="control"><label for="baseLength">Basisbogenlänge L <span class="unit">px</span></label><input id="baseLength" type="number" min="0" max="5000" step="1" value="80"><input id="baseLengthRange" type="range" min="0" max="1500" step="1" value="80"></div>
+<div class="control"><label for="tipDistance">Spitzenabstand D <span class="unit">px</span></label><input id="tipDistance" type="number" min="0" max="3000" step="1" value="100"><input id="tipDistanceRange" type="range" min="0" max="1200" step="1" value="100"></div>
 <div class="control"><label for="sideRadius">Seitenradius r <span class="unit">px</span></label><input id="sideRadius" type="number" min="-5000" max="5000" step="1" value="220"><input id="sideRadiusRange" type="range" min="-2000" max="2000" step="1" value="220"></div>
 <div class="check"><input id="longArc" type="checkbox"><label for="longArc">Langen Seitenkreisbogen verwenden</label></div>
 </div>
@@ -48,7 +48,7 @@
 <div class="control"><label for="elementRotation">Elementrotation <span class="unit" id="rotationValue">0°</span></label><span></span><input id="elementRotation" type="range" min="0" max="359" step="1" value="0"></div>
 <div class="inline"><label for="backgroundColor">Hintergrund</label><input id="backgroundColor" type="color" value="#ffffff"></div>
 <div class="inline"><label for="blendMode">Überlagerung</label><div class="check"><input id="depthWeave" type="checkbox"><label for="depthWeave">Räumliche Überlagerung (Experiment)</label></div><select id="blendMode"><option value="normal">Normal</option><option value="add">Additiv</option><option value="multiply">Multiplizieren</option><option value="difference">Differenz</option></select></div>
-<div class="check"><input id="showGuides" type="checkbox" checked><label for="showGuides">Konstruktionshilfen anzeigen</label></div>
+<div class="check"><input id="showGuides" type="checkbox"><label for="showGuides">Konstruktionshilfen anzeigen</label></div>
 </div>
 <div class="group"><h3>Werkzeuge</h3><div class="inline"><label for="previewQuality">Vorschau-Auflösung</label><select id="previewQuality"><option value="1">Standard (1×)</option><option value="1.5">Hoch (1,5×)</option><option value="2">Sehr hoch (2×)</option><option value="3">Maximum (3×)</option></select></div><div class="check"><input id="showDiagnostics" type="checkbox"><label for="showDiagnostics">Diagnoseinformationen anzeigen</label></div><div class="actions"><button id="reset">Zurücksetzen</button><button id="fullscreen">Vollbild</button></div></div>
 </div></section>
@@ -57,7 +57,7 @@
 'use strict';
 const VERSION='0.3.0', BUILD_DATE='2026-12-04';
 const $=id=>document.getElementById(id);
-const defaults={count:28,innerRadius:260,baseLength:150,tipDistance:300,sideRadius:220,fillColor:'#dce8f4',gradientEnd:'#244c72',outlineColor:'#244c72',backgroundColor:'#ffffff'};
+const defaults={count:8,innerRadius:130,baseLength:80,tipDistance:100,sideRadius:220,fillColor:'#dce8f4',gradientEnd:'#244c72',outlineColor:'#244c72',backgroundColor:'#ffffff'};
 let gl=null,program=null,glLocations=null,renderer='WebGL 1',glError='',drawStats={vertices:0,triangles:0,failed:0};
 let rasterCache={key:null,value:null,hits:0,misses:0,last:'–'};
 let glResources={
@@ -68,7 +68,7 @@ let glResources={
 let lastGeometry=[];
 let renderScale=1; // tatsächlicher Faktor zwischen CSS- und Canvas-Pixeln
 const TAU=Math.PI*2;
-function values(){return{N:clampInt($('count').value,1,720,28),R:Math.max(1,finite($('innerRadius').value,260)),L:Math.max(0,finite($('baseLength').value,0)),D:Math.max(0,finite($('tipDistance').value,0)),r:finite($('sideRadius').value,0)}}
+function values(){return{N:clampInt($('count').value,1,1024,8),R:Math.max(1,finite($('innerRadius').value,130)),L:Math.max(0,finite($('baseLength').value,0)),D:Math.max(0,finite($('tipDistance').value,0)),r:finite($('sideRadius').value,0)}}
 function finite(v,f){const n=Number(v);return Number.isFinite(n)?n:f}function clampInt(v,a,b,f){return Math.max(a,Math.min(b,Math.round(finite(v,f))))}
 function basePoint(R,beta,side){const t=side*beta;return{x:R*Math.sin(t),y:R*Math.cos(t)}}
 function sideArc(p1,p2,signedRadius,normal,longArc=false){
@@ -206,7 +206,7 @@ function initGL(){const c=$('glCanvas');try{gl=c.getContext('webgl',{alpha:false
      float depth=depthAxis.x*q.y-depthAxis.y*q.x;
 
      float z=depthEnabled>0.5
-         ? clamp(-depth*depthScale,-0.95,0.95)
+         ? clamp(depth*depthScale,-0.95,0.95)
          : 0.0;
 
      gl_Position=vec4(clip.x,-clip.y,z,1.0);
