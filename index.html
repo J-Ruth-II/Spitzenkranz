@@ -68,7 +68,7 @@
 </style>
 </head>
 <body><main>
-<header><h1>Spitzenkranz</h1><span class="version" id="versionLabel">Version 0.3.2 · 2026-12-06</span></header>
+<header><h1>Spitzenkranz</h1><span class="version" id="versionLabel">Version 0.3.3 · 2026-12-06</span></header>
 <p class="intro">Geometrischer Kranz aus gleichmäßig angeordneten, kreisbogenbegrenzten Elementen.</p>
 <div class="layout">
 <section class="panel"><h2>Vorschau</h2><div class="stage" id="stage"><canvas id="glCanvas"></canvas><canvas id="fallbackCanvas" class="hidden"></canvas><canvas id="overlay"></canvas></div><div id="status" class="status" role="status">Initialisiere Renderer …</div><div id="diagnostics" class="diag"></div><div class="actions"><button id="exportPng" class="primary">PNG exportieren</button><button id="exportSvg">SVG exportieren</button><button id="exportPdf">PDF / Drucken</button></div><p class="note">Die Elemente werden aus zwei Seitenkreisbögen und einem Basisbogen auf dem gedachten Innenkreis aufgebaut. Der Innenkreis selbst wird nicht gezeichnet.</p></section>
@@ -170,6 +170,20 @@ Symmetrischer Verlauf
 <input id="countRange" type="range" min="1" max="1024" step="1" value="8">
 </div>
 
+<div class="inline">
+<label for="spacingMode">Elementabstand</label>
+<select id="spacingMode">
+<option value="normal">Normal (360°)</option>
+<option value="pixel">Pixelabstand</option>
+<option value="angle">Winkel</option>
+</select>
+</div>
+
+<div class="control" id="spacingControl" hidden>
+<label for="spacingValue" id="spacingLabel">Abstand</label>
+<input id="spacingValue" type="number" min="0" step="any" value="30">
+</div>
+
 <div class="control">
 <label for="innerRadius">Innenradius R <span class="unit">px</span></label>
 <input id="innerRadius" type="number" min="1" max="3000" step="1" value="130">
@@ -234,7 +248,7 @@ Symmetrischer Verlauf
 </div></main>
 <script>
 'use strict';
-const VERSION='0.3.2', BUILD_DATE='2026-12-06';
+const VERSION='0.3.3', BUILD_DATE='2026-12-06';
 const $=id=>document.getElementById(id);
 function finite(value, fallback=0){
     const n = Number.parseFloat(value);
@@ -364,9 +378,40 @@ function buildGeometry(){
   x:(el.tip.x+baseMidpoint.x)/2,
   y:(el.tip.y+baseMidpoint.y)/2
  };
-
+//start
  const direction=$('mirror').checked?-1:1;
- if(!el.valid)return{v,el,items,pivot,elementAngle,segmentCount:1,segmentSize:0,remainder:0};
+
+ // Elementabstand bestimmen
+ const spacingMode=$('spacingMode').value;
+ const spacingValue=Math.max(0,finite($('spacingValue').value,0));
+ const pivotRadius=Math.hypot(pivot.x,pivot.y);
+
+ let angleStep=0;
+ let arrangementValid=true;
+ let arrangementError='';
+
+ if(spacingMode==='normal'){
+   angleStep=TAU/v.N;
+ }
+ else if(spacingMode==='pixel'){
+   if(pivotRadius<1e-9){
+     arrangementValid=false;
+     arrangementError='Der Drehpunkt liegt im Zentrum. Ein Pixelabstand ist deshalb nicht definiert.';
+   }else{
+     angleStep=spacingValue/pivotRadius;
+   }
+ }
+ else if(spacingMode==='angle'){
+   angleStep=spacingValue*Math.PI/180;
+ }
+
+ if(!el.valid || !arrangementValid){
+   return{
+     v,el,items,pivot,elementAngle,
+     segmentCount:1,segmentSize:0,remainder:0,
+     angleStep,pivotRadius,arrangementValid,arrangementError
+   };
+ }
  // Für größere Kränze wird ein Grundsegment berechnet und anschließend um
  // ganzzahlige Elementabstände gedreht. Die Reihenfolge bleibt global 0..N-1.
  // Ein Restblock wird regulär berechnet; dadurch funktionieren auch Primzahlen.
@@ -376,7 +421,7 @@ function buildGeometry(){
  const remainder=v.N-repeatedCount;
  const templates=[];
  const makeItem=i=>{
-  const angle=(i/v.N)*TAU*direction;
+  const angle=i*angleStep*direction;
   const points=el.points.map(p=>rotatePoint(rotateAround(p,pivot,elementAngle),angle));
   return{points,angle};
  };
@@ -385,7 +430,7 @@ function buildGeometry(){
   items.push(...templates);
  }else{
   for(let segment=0;segment<segmentCount;segment++){
-   const blockAngle=segment*segmentSize/v.N*TAU*direction;
+   const blockAngle=segment*segmentSize*angleStep*direction;
    const c=Math.cos(blockAngle),s=Math.sin(blockAngle);
    for(let local=0;local<segmentSize;local++){
     const base=templates[local];
@@ -395,7 +440,11 @@ function buildGeometry(){
   }
   for(let i=repeatedCount;i<v.N;i++)items.push(makeItem(i));
  }
- return{v,el,items,pivot,elementAngle,segmentCount,segmentSize,remainder};
+ return{
+   v,el,items,pivot,elementAngle,
+   segmentCount,segmentSize,remainder,
+   angleStep,pivotRadius,arrangementValid,arrangementError
+ };
 }
 // Rasterize ONE unrotated spike, then classify the outside by a 4-connected flood fill.
 // Contour pixels are barriers; every pixel not reachable from the padded upper-left
@@ -737,7 +786,20 @@ function drawFallback(g,t,w,h,raster){
 }
 function drawGuides(g,t,w,h){const c=$('overlay'),ctx=c.getContext('2d');ctx.clearRect(0,0,w,h);if(!$('showGuides').checked||!g.el.valid)return;const s=c.width/Math.max(1,$('stage').clientWidth);ctx.save();ctx.strokeStyle='rgba(70,90,110,.48)';ctx.lineWidth=s;ctx.setLineDash([6*s,5*s]);ctx.beginPath();ctx.arc(t.cx,t.cy,g.v.R*t.scale,0,TAU);ctx.stroke();ctx.setLineDash([]);ctx.beginPath();ctx.moveTo(t.cx,t.cy);ctx.lineTo(t.cx,t.cy-g.v.D*t.scale);ctx.stroke();ctx.fillStyle='#52687a';ctx.beginPath();ctx.arc(t.cx,t.cy,3*s,0,TAU);ctx.fill();ctx.restore()}
 function render(){const renderStart=performance.now();sizeCanvases();const g=buildGeometry(),w=$('glCanvas').width,h=$('glCanvas').height,t=fitTransform(g,w,h);let raster=null;lastGeometry=g;if(g.el.valid){raster=getFilledElementRaster(g.el.points,t.scale,clampInt($('outlineWidth').value,1,10,2));const useGL=!!gl;if(useGL){$('glCanvas').classList.remove('hidden');$('fallbackCanvas').classList.add('hidden');try{drawGL(g,t,w,h,raster)}catch(e){glError='WebGL-Komposition: '+e.message;$('glCanvas').classList.add('hidden');$('fallbackCanvas').classList.remove('hidden');drawFallback(g,t,w,h,raster)}}else{$('glCanvas').classList.add('hidden');$('fallbackCanvas').classList.remove('hidden');drawFallback(g,t,w,h,raster)}}else{$('glCanvas').classList.add('hidden');$('fallbackCanvas').classList.remove('hidden');drawFallback({...g,items:[]},t,w,h,{canvas:document.createElement('canvas'),drawMinX:0,drawMaxY:0,worldWidth:1,worldHeight:1});$('fallbackCanvas').getContext('2d').fillStyle=$('backgroundColor').value;$('fallbackCanvas').getContext('2d').fillRect(0,0,w,h);drawStats={vertices:0,triangles:0,failed:0}}
- drawGuides(g,t,w,h);const msg=[];if(!g.el.valid)msg.push(`Seitenradius zu klein. Mindestbetrag |r|: ${g.el.minRadius.toFixed(1)} px.`);else msg.push(`Geometrisch gültig · ${g.v.N} Elemente · Außenfläche per Flood Fill bestimmt.`);$('status').textContent=msg.join(' ');$('status').classList.toggle('error',!g.el.valid);$('diagnostics').textContent=`Renderer: ${$('glCanvas').classList.contains('hidden')?'Canvas-2D-Fallback':renderer}
+ drawGuides(g,t,w,h);
+
+ const msg=[];
+
+ if(!g.el.valid){
+   msg.push(`Seitenradius zu klein. Mindestbetrag |r|: ${g.el.minRadius.toFixed(1)} px.`);
+ }else if(!g.arrangementValid){
+   msg.push(g.arrangementError);
+ }else{
+   msg.push(`Geometrisch gültig · ${g.v.N} Elemente · Außenfläche per Flood Fill bestimmt.`);
+ }
+
+ $('status').textContent=msg.join(' ');
+ $('status').classList.toggle('error',!g.el.valid || !g.arrangementValid);$('diagnostics').textContent=`Renderer: ${$('glCanvas').classList.contains('hidden')?'Canvas-2D-Fallback':renderer}
 Elementvorlage: Flood Fill + Konturmaske im gemeinsamen Raster; 4er-Nachbarschaft
 Füllmasken-Cache: ${rasterCache.last} · Treffer ${rasterCache.hits} · Neuberechnungen ${rasterCache.misses}\nWebGL-Ressourcen: ${glResources.allocations} Allokationen · ${glResources.textureUploads} Textur-Uploads · ${glResources.resizes} Größenanpassungen\nGPU-Element: Füll- und Konturmaske teilen Quad, UVs und transformierte Z-Ebene
 Deckkraft: ${$('opacity').value}% (pro Element)
@@ -762,12 +824,83 @@ for(const [n,r] of [
  ['tipDistance','tipDistanceRange'],
  ['sideRadius','sideRadiusRange']
 ])bindPair(n,r);
-for(const id of ['mirror','longArc','fillColor','gradientEnd','gradientEnabled','gradientSymmetric','outlineColor','outlineWidth','backgroundColor','blendMode','showGuides','opacity','elementRotation','previewQuality','depthWeave'])$(id).addEventListener('input',()=>{if(id==='opacity')$('opacityValue').textContent=$('opacity').value+' %';if(id==='elementRotation')$('rotationValue').textContent=$('elementRotation').value+'°';if(id==='outlineWidth')$('outlineWidthValue').textContent=$('outlineWidth').value+' px';render()});
-$('reset').addEventListener('click',()=>{for(const[k,v]of Object.entries(defaults)){$(k).value=v;const range=$(k+'Range');if(range)range.value=v}for(const id of ['mirror','longArc','depthWeave'])$(id).checked=false;$('showGuides').checked=true;$('gradientEnabled').checked=false;$('gradientSymmetric').checked=false;$('previewQuality').value='1';$('blendMode').value='normal';$('opacity').value=100;$('opacityValue').textContent='100 %';$('elementRotation').value=0;$('rotationValue').textContent='0°';$('outlineWidth').value=2;$('outlineWidthValue').textContent='2 px';render()});
+for(const id of ['mirror','longArc','fillColor','gradientEnd','gradientEnabled','gradientSymmetric','outlineColor','outlineWidth','backgroundColor','blendMode','showGuides','opacity','elementRotation','previewQuality','depthWeave','spacingMode','spacingValue'])$(id).addEventListener('input',()=>{if(id==='opacity')$('opacityValue').textContent=$('opacity').value+' %';if(id==='elementRotation')$('rotationValue').textContent=$('elementRotation').value+'°';if(id==='outlineWidth')$('outlineWidthValue').textContent=$('outlineWidth').value+' px';render()});//hier oder 
+function updateSpacingUI(){
+  const mode=$('spacingMode').value;
+  const control=$('spacingControl');
+  const label=$('spacingLabel');
+
+  control.hidden=(mode==='normal');
+
+  if(mode==='pixel'){
+    label.textContent='Abstand zwischen Drehpunkten (px)';
+  }else if(mode==='angle'){
+    label.textContent='Winkelabstand (°)';
+  }
+}
+
+$('spacingMode').addEventListener('change',()=>{
+  updateSpacingUI();
+  render();
+});
+
+updateSpacingUI();//ende
+$('reset').addEventListener('click',()=>{for(const[k,v]of Object.entries(defaults)){$(k).value=v;const range=$(k+'Range');if(range)range.value=v}for(const id of ['mirror','longArc','depthWeave'])$(id).checked=false;$('showGuides').checked=true;$('gradientEnabled').checked=false;$('gradientSymmetric').checked=false;$('previewQuality').value='1';$('blendMode').value='normal';$('opacity').value=100;$('opacityValue').textContent='100 %';$('elementRotation').value=0;$('rotationValue').textContent='0°';$('outlineWidth').value=2;$('outlineWidthValue').textContent='2 px';$('spacingMode').value='normal';$('spacingValue').value=30;updateSpacingUI();render()});//hier
+<!-- function updateSpacingUI(){ -->
+  <!-- const mode=$('spacingMode').value; -->
+  <!-- const control=$('spacingControl'); -->
+  <!-- const label=$('spacingLabel'); -->
+
+  <!-- control.hidden=(mode==='normal'); -->
+
+  <!-- if(mode==='pixel'){ -->
+    <!-- label.textContent='Abstand zwischen Drehpunkten (px)'; -->
+  <!-- }else if(mode==='angle'){ -->
+    <!-- label.textContent='Winkelabstand (°)'; -->
+  <!-- } -->
+<!-- } -->
+
+<!-- $('spacingMode').addEventListener('change',()=>{ -->
+  <!-- updateSpacingUI(); -->
+  <!-- render(); -->
+<!-- }); -->
+
+<!-- updateSpacingUI(); -->
 $('showDiagnostics').addEventListener('change',()=> $('diagnostics').classList.toggle('show',$('showDiagnostics').checked));
 $('fullscreen').addEventListener('click',async()=>{try{if(!document.fullscreenElement)await $('stage').requestFullscreen();else await document.exitFullscreen()}catch(e){$('status').textContent='Vollbild nicht verfügbar: '+e.message}});
-document.addEventListener('fullscreenchange',render);window.addEventListener('resize',render);
-function svgString(){const g=buildGeometry();if(!g.el.valid)throw Error('Die Seitenradien sind für diese Geometrie zu klein.');const w=1200,h=1200,t=fitTransform(g,w,h),bg=$('backgroundColor').value;let paths='';for(let i=0;i<g.items.length;i++){const p=screenPoints(g.items[i].points,t),fill=elementColor(i,g.items.length);paths+=`<path d="M ${p.map(q=>`${q.x.toFixed(3)} ${q.y.toFixed(3)}`).join(' L ')} Z" fill="${fill}" stroke="${$('outlineColor').value}" stroke-width="${clampInt($('outlineWidth').value,1,10,2)}" stroke-linejoin="round" opacity="${clampInt($('opacity').value,0,100,100)/100}"/>`}const mode=({normal:'normal',add:'plus-lighter',multiply:'multiply',difference:'difference'})[$('blendMode').value];return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200"><rect width="1200" height="1200" fill="${bg}"/><g style="mix-blend-mode:${mode}">${paths}</g></svg>`}
+document.addEventListener('fullscreenchange',render);window.addEventListener('resize',render);//hier
+<!-- function updateSpacingUI(){ -->
+  <!-- const mode=$('spacingMode').value; -->
+  <!-- const control=$('spacingControl'); -->
+  <!-- const label=$('spacingLabel'); -->
+
+  <!-- control.hidden=(mode==='normal'); -->
+
+  <!-- if(mode==='pixel'){ -->
+    <!-- label.textContent='Abstand zwischen Drehpunkten (px)'; -->
+  <!-- }else if(mode==='angle'){ -->
+    <!-- label.textContent='Winkelabstand (°)'; -->
+  <!-- } -->
+<!-- } -->
+
+<!-- $('spacingMode').addEventListener('change',()=>{ -->
+  <!-- updateSpacingUI(); -->
+  <!-- render(); -->
+<!-- }); -->
+
+<!-- updateSpacingUI(); -->
+
+function svgString(){
+  const g=buildGeometry();
+
+  if(!g.el.valid)
+    throw Error('Die Seitenradien sind für diese Geometrie zu klein.');
+
+  if(!g.arrangementValid)
+    throw Error(g.arrangementError);
+
+  const w=1200,h=1200,t=fitTransform(g,w,h),bg=$('backgroundColor').value;
+  let paths='';for(let i=0;i<g.items.length;i++){const p=screenPoints(g.items[i].points,t),fill=elementColor(i,g.items.length);paths+=`<path d="M ${p.map(q=>`${q.x.toFixed(3)} ${q.y.toFixed(3)}`).join(' L ')} Z" fill="${fill}" stroke="${$('outlineColor').value}" stroke-width="${clampInt($('outlineWidth').value,1,10,2)}" stroke-linejoin="round" opacity="${clampInt($('opacity').value,0,100,100)/100}"/>`}const mode=({normal:'normal',add:'plus-lighter',multiply:'multiply',difference:'difference'})[$('blendMode').value];return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200"><rect width="1200" height="1200" fill="${bg}"/><g style="mix-blend-mode:${mode}">${paths}</g></svg>`}
 function download(blob,name){const a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500)}
 $('exportSvg').addEventListener('click',()=>{try{download(new Blob([svgString()],{type:'image/svg+xml'}),'spitzenkranz.svg')}catch(e){$('status').textContent=e.message;$('status').classList.add('error')}});
 $('exportPng').addEventListener('click',()=>{render();const active=$('glCanvas').classList.contains('hidden')?$('fallbackCanvas'):$('glCanvas');const out=document.createElement('canvas');out.width=active.width;out.height=active.height;const c=out.getContext('2d');c.drawImage(active,0,0);if($('showGuides').checked)c.drawImage($('overlay'),0,0);out.toBlob(b=>{if(b)download(b,'spitzenkranz.png')})});
