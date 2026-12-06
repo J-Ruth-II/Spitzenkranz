@@ -78,6 +78,12 @@
 <summary>Elementform</summary>
 
 <div class="control">
+<label for="baseArcRadius">Basisbogenradius Rb <span class="unit">px</span></label>
+<input id="baseArcRadius" type="number" min="-3000" max="3000" step="1" value="130">
+<input id="baseArcRadiusRange" type="range" min="-3000" max="3000" step="1" value="130">
+</div>
+
+<div class="control">
 <label for="baseLength">Basisbogenlänge L <span class="unit">px</span></label>
 <input id="baseLength" type="number" min="0" max="5000" step="1" value="80">
 <input id="baseLengthRange" type="range" min="0" max="1500" step="1" value="80">
@@ -230,7 +236,16 @@ Symmetrischer Verlauf
 'use strict';
 const VERSION='0.3.2', BUILD_DATE='2026-12-06';
 const $=id=>document.getElementById(id);
-const defaults={count:8,innerRadius:130,baseLength:80,tipDistance:100,sideRadius:220,fillColor:'#dce8f4',gradientEnd:'#244c72',outlineColor:'#244c72',backgroundColor:'#ffffff'};
+function finite(value, fallback=0){
+    const n = Number.parseFloat(value);
+    return Number.isFinite(n) ? n : fallback;
+}
+
+function clampInt(value, min, max, fallback=min){
+    const n = finite(value, fallback);
+    return Math.max(min, Math.min(max, Math.round(n)));
+}
+const defaults={count:8,innerRadius:130,baseArcRadius:130,baseLength:80,tipDistance:100,sideRadius:220,fillColor:'#dce8f4',gradientEnd:'#244c72',outlineColor:'#244c72',backgroundColor:'#ffffff'};
 let gl=null,program=null,glLocations=null,renderer='WebGL 1',glError='',drawStats={vertices:0,triangles:0,failed:0};
 let rasterCache={key:null,value:null,hits:0,misses:0,last:'–'};
 let glResources={
@@ -241,9 +256,23 @@ let glResources={
 let lastGeometry=[];
 let renderScale=1; // tatsächlicher Faktor zwischen CSS- und Canvas-Pixeln
 const TAU=Math.PI*2;
-function values(){return{N:clampInt($('count').value,1,1024,8),R:Math.max(1,finite($('innerRadius').value,130)),L:Math.max(0,finite($('baseLength').value,0)),D:Math.max(0,finite($('tipDistance').value,0)),r:finite($('sideRadius').value,0)}}
-function finite(v,f){const n=Number(v);return Number.isFinite(n)?n:f}function clampInt(v,a,b,f){return Math.max(a,Math.min(b,Math.round(finite(v,f))))}
-function basePoint(R,beta,side){const t=side*beta;return{x:R*Math.sin(t),y:R*Math.cos(t)}}
+function values(){
+ return{
+  N:clampInt($('count').value,1,1024,8),
+  R:Math.max(1,finite($('innerRadius').value,130)),
+  Rb:Math.max(1,finite($('baseArcRadius').value,130)),
+  L:Math.max(0,finite($('baseLength').value,0)),
+  D:Math.max(0,finite($('tipDistance').value,0)),
+  r:finite($('sideRadius').value,0)
+ };
+}
+function basePoint(R,Rb,beta,side){
+ const t=side*beta;
+ return{
+  x:Rb*Math.sin(t),
+  y:R+Rb*(Math.cos(t)-1)
+ };
+}
 function sideArc(p1,p2,signedRadius,normal,longArc=false){
  const rad=Math.abs(signedRadius),dx=p2.x-p1.x,dy=p2.y-p1.y,chord=Math.hypot(dx,dy);
  if(rad<chord/2-1e-7||chord<1e-8)return null;
@@ -256,27 +285,74 @@ function sideArc(p1,p2,signedRadius,normal,longArc=false){
  for(let i=0;i<=steps;i++){const a=a1+delta*i/steps;pts.push({x:cx+rad*Math.cos(a),y:cy+rad*Math.sin(a)})}
  return pts;
 }
-function makeElement({R,L,D,r,longArc}){
- const beta=L/(2*R),a=basePoint(R,beta,-1),b=basePoint(R,beta,1),tip={x:0,y:R+D};
- const v1={x:tip.x-a.x,y:tip.y-a.y},l1=Math.hypot(v1.x,v1.y),n1={x:v1.y/l1,y:-v1.x/l1};
- const v2={x:b.x-tip.x,y:b.y-tip.y},l2=Math.hypot(v2.x,v2.y),n2={x:v2.y/l2,y:-v2.x/l2};
- const arc1=sideArc(a,tip,r,n1,longArc),arc2=sideArc(tip,b,r,n2,longArc);
- if(!arc1||!arc2)return{points:[],valid:false,beta,minRadius:Math.max(l1,l2)/2,a,b,tip};
- const points=[...arc1];for(let i=1;i<arc2.length;i++)points.push(arc2[i]);
- // The base arc is sampled without clamping beta: values above one revolution remain explicit.
+function makeElement({R,Rb,L,D,r,longArc}){
+ const beta=L/(2*Rb);
+
+ const a=basePoint(R,Rb,beta,-1);
+ const b=basePoint(R,Rb,beta,1);
+ const tip={x:0,y:R+D};
+
+ const v1={x:tip.x-a.x,y:tip.y-a.y};
+ const l1=Math.hypot(v1.x,v1.y);
+ const n1={x:v1.y/l1,y:-v1.x/l1};
+
+ const v2={x:b.x-tip.x,y:b.y-tip.y};
+ const l2=Math.hypot(v2.x,v2.y);
+ const n2={x:v2.y/l2,y:-v2.x/l2};
+
+ const arc1=sideArc(a,tip,r,n1,longArc);
+ const arc2=sideArc(tip,b,r,n2,longArc);
+
+ if(!arc1||!arc2)
+  return{
+   points:[],
+   valid:false,
+   beta,
+   minRadius:Math.max(l1,l2)/2,
+   a,b,tip
+  };
+
+ const points=[...arc1];
+
+ for(let i=1;i<arc2.length;i++){
+  points.push(arc2[i]);
+ }
+
+ // Basisbogen mit eigenem Radius Rb
  const baseSteps=Math.max(2,Math.ceil(Math.abs(2*beta)/(Math.PI/36)));
- // The final base-arc point is identical to the first point 'a'. Do not append it:
- // the polygon is closed implicitly by triangulation/rendering. A duplicate endpoint
- // creates a zero-length edge and can leave a small unfilled wedge in ear clipping.
- for(let i=1;i<baseSteps;i++){const ang=Math.PI/2-beta+(2*beta)*i/baseSteps;points.push({x:R*Math.cos(ang),y:R*Math.sin(ang)})}
- return{points,valid:true,beta,minRadius:Math.max(l1,l2)/2,a,b,tip};
+
+ for(let i=1;i<baseSteps;i++){
+   const ang=Math.PI/2-beta+(2*beta)*i/baseSteps;
+   points.push({
+    x:Rb*Math.cos(ang),
+    y:R+Rb*(Math.sin(ang)-1)
+   });
+ }
+
+ return{
+  points,
+  valid:true,
+  beta,
+  minRadius:Math.max(l1,l2)/2,
+  a,b,tip
+};
 }
 function rotatePoint(p,a){const c=Math.cos(a),s=Math.sin(a);return{x:p.x*c-p.y*s,y:p.x*s+p.y*c}}
 function rotateAround(p,pivot,a){const q={x:p.x-pivot.x,y:p.y-pivot.y},r=rotatePoint(q,a);return{x:r.x+pivot.x,y:r.y+pivot.y}}
 function buildGeometry(){
  const v=values(),el=makeElement({...v,longArc:$('longArc').checked}),items=[];
  const elementAngle=finite($('elementRotation').value,0)*Math.PI/180;
- const pivot={x:0,y:v.R+v.D/2},direction=$('mirror').checked?-1:1;
+ const baseMidpoint={
+  x:(el.a.x+el.b.x)/2,
+  y:(el.a.y+el.b.y)/2
+ };
+
+ const pivot={
+  x:(el.tip.x+baseMidpoint.x)/2,
+  y:(el.tip.y+baseMidpoint.y)/2
+ };
+
+ const direction=$('mirror').checked?-1:1;
  if(!el.valid)return{v,el,items,pivot,elementAngle,segmentCount:1,segmentSize:0,remainder:0};
  // Für größere Kränze wird ein Grundsegment berechnet und anschließend um
  // ganzzahlige Elementabstände gedreht. Die Reihenfolge bleibt global 0..N-1.
@@ -545,7 +621,7 @@ function drawGL(g,t,w,h,raster){
  if(!r.uvbuf)r.uvbuf=gl.createBuffer();
  const uvQuad=[0,1,1,1,0,0,0,0,1,1,1,0];
  gl.bindBuffer(gl.ARRAY_BUFFER,r.uvbuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(uvQuad),gl.STATIC_DRAW);
- const mode=$('blendMode').value,bg=hexRgb($('backgroundColor').value),opacity=clampInt($('opacity').value,0,100,100)/100,depthMode=$('depthWeave').checked && mode==='normal';const depthExtent=Math.max(1,g.v.R+g.v.D+Math.abs(g.v.r));
+ const mode=$('blendMode').value,bg=hexRgb($('backgroundColor').value),opacity=clampInt($('opacity').value,0,100,100)/100,depthMode=$('depthWeave').checked && mode==='normal';const depthExtent=Math.max(g.v.R,g.v.Rb)+g.v.D+Math.abs(g.v.r);//const depthExtent=Math.max(1,g.v.R+g.v.D+Math.abs(g.v.r)); alte Z-Wertberehnung
 
 const depthScale=0.9/depthExtent;
  const loc=glLocations,pLoc=loc.p,uvLoc=loc.uv;
@@ -662,9 +738,17 @@ Konturpunkte: ${g.el.points.length}
 Flood-Fill-Textur: ${g.el.valid?`${raster.width} × ${raster.height} px bei ${raster.scale.toFixed(2)}×`:'–'}
 Canvas: ${w} × ${h} px
 Vorschau-Auflösung: ${$('previewQuality').selectedOptions[0].text} · effektiv ${renderScale.toFixed(2)}× CSS-Pixel
-Basiswinkel: ${(2*g.el.beta*180/Math.PI).toFixed(2)}°\nRenderzeit: ${(performance.now()-renderStart).toFixed(2)} ms`}
+Basiswinkel: ${(2*g.el.beta*180/Math.PI).toFixed(2)}°\nRenderzeit: ${(performance.now()-renderStart).toFixed(2)} ms`;
+}
 function bindPair(nid,rid){const n=$(nid),r=$(rid);n.addEventListener('input',()=>{if(n.value!==''){r.value=n.value;render()}});r.addEventListener('input',()=>{n.value=r.value;render()})}
-for(const [n,r] of [['count','countRange'],['innerRadius','innerRadiusRange'],['baseLength','baseLengthRange'],['tipDistance','tipDistanceRange'],['sideRadius','sideRadiusRange']])bindPair(n,r);
+for(const [n,r] of [
+ ['count','countRange'],
+ ['innerRadius','innerRadiusRange'],
+ ['baseArcRadius','baseArcRadiusRange'],
+ ['baseLength','baseLengthRange'],
+ ['tipDistance','tipDistanceRange'],
+ ['sideRadius','sideRadiusRange']
+])bindPair(n,r);
 for(const id of ['mirror','longArc','fillColor','gradientEnd','gradientEnabled','gradientSymmetric','outlineColor','outlineWidth','backgroundColor','blendMode','showGuides','opacity','elementRotation','previewQuality','depthWeave'])$(id).addEventListener('input',()=>{if(id==='opacity')$('opacityValue').textContent=$('opacity').value+' %';if(id==='elementRotation')$('rotationValue').textContent=$('elementRotation').value+'°';if(id==='outlineWidth')$('outlineWidthValue').textContent=$('outlineWidth').value+' px';render()});
 $('reset').addEventListener('click',()=>{for(const[k,v]of Object.entries(defaults)){$(k).value=v;const range=$(k+'Range');if(range)range.value=v}for(const id of ['mirror','longArc','depthWeave'])$(id).checked=false;$('showGuides').checked=true;$('gradientEnabled').checked=false;$('gradientSymmetric').checked=false;$('previewQuality').value='1';$('blendMode').value='normal';$('opacity').value=100;$('opacityValue').textContent='100 %';$('elementRotation').value=0;$('rotationValue').textContent='0°';$('outlineWidth').value=2;$('outlineWidthValue').textContent='2 px';render()});
 $('showDiagnostics').addEventListener('change',()=> $('diagnostics').classList.toggle('show',$('showDiagnostics').checked));
