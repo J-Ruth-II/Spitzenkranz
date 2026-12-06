@@ -79,8 +79,8 @@
 
 <div class="control">
 <label for="baseArcRadius">Basisbogenradius Rb <span class="unit">px</span></label>
-<input id="baseArcRadius" type="number" min="-3000" max="3000" step="1" value="130">
-<input id="baseArcRadiusRange" type="range" min="-3000" max="3000" step="1" value="130">
+<input id="baseArcRadius" type="number" min="-250" max="250" step="1" value="130">
+<input id="baseArcRadiusRange" type="range" min="-250" max="250" step="1" value="130">
 </div>
 
 <div class="control">
@@ -260,11 +260,16 @@ function values(){
  return{
   N:clampInt($('count').value,1,1024,8),
   R:Math.max(1,finite($('innerRadius').value,130)),
-  Rb:Math.max(1,finite($('baseArcRadius').value,130)),
+  Rb:signedRadius($('baseArcRadius').value,130),
   L:Math.max(0,finite($('baseLength').value,0)),
   D:Math.max(0,finite($('tipDistance').value,0)),
   r:finite($('sideRadius').value,0)
  };
+}
+function signedRadius(value, fallback=130, minAbs=1){
+    const n = finite(value, fallback);
+    if(Math.abs(n) >= minAbs) return n;
+    return n < 0 ? -minAbs : minAbs;
 }
 function basePoint(R,Rb,beta,side){
  const t=side*beta;
@@ -286,10 +291,11 @@ function sideArc(p1,p2,signedRadius,normal,longArc=false){
  return pts;
 }
 function makeElement({R,Rb,L,D,r,longArc}){
- const beta=L/(2*Rb);
+ const radius=Math.abs(Rb);
+ const beta=L/(2*radius);
 
- const a=basePoint(R,Rb,beta,-1);
- const b=basePoint(R,Rb,beta,1);
+ const a=basePoint(R,radius,beta,-1);
+ const b=basePoint(R,radius,beta,1);
  const tip={x:0,y:R+D};
 
  const v1={x:tip.x-a.x,y:tip.y-a.y};
@@ -321,11 +327,18 @@ function makeElement({R,Rb,L,D,r,longArc}){
  // Basisbogen mit eigenem Radius Rb
  const baseSteps=Math.max(2,Math.ceil(Math.abs(2*beta)/(Math.PI/36)));
 
+ const chordY=(a.y+b.y)/2;
+ const mirrorBase=Rb<0;
+
  for(let i=1;i<baseSteps;i++){
    const ang=Math.PI/2-beta+(2*beta)*i/baseSteps;
+
+   const x=radius*Math.cos(ang);
+   const y=R+radius*(Math.sin(ang)-1);
+
    points.push({
-    x:Rb*Math.cos(ang),
-    y:R+Rb*(Math.sin(ang)-1)
+    x,
+    y:mirrorBase ? 2*chordY-y : y
    });
  }
 
