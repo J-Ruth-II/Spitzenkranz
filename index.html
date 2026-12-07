@@ -106,6 +106,27 @@
 <label for="longArc">Langen Seitenkreisbogen verwenden</label>
 </div>
 
+<div class="check">
+<input id="complexMode" type="checkbox">
+<label for="complexMode">Komplexe Formen</label>
+</div>
+
+<div id="complexControls" hidden>
+ <div class="control">
+  <label for="complexCount">Kreisanzahl</label>
+  <input id="complexCount" type="number" min="3" max="256" step="1" value="8">
+ </div>
+ <div class="inline" id="complexContourControl">
+  <label for="complexContour">Kontur</label>
+  <select id="complexContour">
+   <option value="inner">Innere Kreisbögen</option>
+   <option value="outer">Äußere Kreisbögen</option>
+   <option value="circles">Vollständige Kreise</option>
+  </select>
+ </div>
+ <p class="note">Spitzenabstand D bestimmt den Radius des zentralen Referenzkreises, Basisbogenradius Rb den Radius aller umliegenden Kreise.</p>
+</div>
+
 <div class="control">
 <label for="elementRotation">Elementrotation <span class="unit" id="rotationValue">0°</span></label>
 <span></span>
@@ -263,7 +284,7 @@ Symmetrischer Verlauf
 </div></main>
 <script>
 'use strict';
-const VERSION='0.3.3', BUILD_DATE='2026-12-06';
+const VERSION='0.3.4', BUILD_DATE='2026-12-07';
 const $=id=>document.getElementById(id);
 function finite(value, fallback=0){
     const n = Number.parseFloat(value);
@@ -379,20 +400,74 @@ function makeElement({R,Rb,L,D,r,longArc}){
   a,b,tip
 };
 }
+function makeComplexElement(v){
+ const count=clampInt($('complexCount').value,3,256,8);
+ const referenceRadius=Math.max(0,Math.abs(v.D));
+ const circleRadius=Math.max(0.5,Math.abs(v.Rb));
+ const centerDistance=referenceRadius+circleRadius;
+ const pivot={x:0,y:v.R};
+ const halfStep=Math.PI/count;
+ const halfChord=centerDistance*Math.sin(halfStep);
+ const centerLine=centerDistance*Math.cos(halfStep);
+ const tolerance=1e-7*Math.max(1,circleRadius,centerDistance);
+ const overlapping=halfChord<=circleRadius+tolerance;
+ const tangent=Math.abs(halfChord-circleRadius)<=tolerance;
+ const requested=$('complexContour').value;
+ const contourMode=overlapping?requested:'circles';
+ const centers=Array.from({length:count},(_,i)=>{
+  const a=i*2*Math.PI/count;
+  return{x:pivot.x+centerDistance*Math.cos(a),y:pivot.y+centerDistance*Math.sin(a),angle:a};
+ });
+ const circles=centers.map(c=>({x:c.x,y:c.y,r:circleRadius}));
+ const points=[];
+ if(contourMode==='circles'){
+  for(const circle of circles){
+   for(let j=0;j<96;j++){
+    const a=j*2*Math.PI/96;
+    points.push({x:circle.x+circle.r*Math.cos(a),y:circle.y+circle.r*Math.sin(a)});
+   }
+  }
+  return{points,valid:true,beta:0,minRadius:0,pivot,circles,circleMode:true,complex:true,count,overlapping,tangent,contourMode};
+ }
+ const h=Math.sqrt(Math.max(0,circleRadius*circleRadius-halfChord*halfChord));
+ const radialOffset=contourMode==='inner'?-h:h;
+ const intersectionForPair=i=>{
+  const a=(i+0.5)*2*Math.PI/count;
+  const distance=centerLine+radialOffset;
+  return{x:pivot.x+distance*Math.cos(a),y:pivot.y+distance*Math.sin(a)};
+ };
+ const normalize=a=>((a%(2*Math.PI))+2*Math.PI)%(2*Math.PI);
+ for(let i=0;i<count;i++){
+  const c=centers[i];
+  const start=intersectionForPair(i-1);
+  const end=intersectionForPair(i);
+  const a1=Math.atan2(start.y-c.y,start.x-c.x);
+  const a2=Math.atan2(end.y-c.y,end.x-c.x);
+  const ccw=normalize(a2-a1);
+  const target=normalize((contourMode==='inner'?c.angle+Math.PI:c.angle)-a1);
+  const delta=target<=ccw+1e-9?ccw:ccw-2*Math.PI;
+  const steps=Math.max(2,Math.ceil(Math.abs(delta)/(Math.PI/48)));
+  for(let j=0;j<=steps;j++){
+   if(i>0&&j===0)continue;
+   const a=a1+delta*j/steps;
+   points.push({x:c.x+circleRadius*Math.cos(a),y:c.y+circleRadius*Math.sin(a)});
+  }
+ }
+ return{points,valid:points.length>=3,beta:0,minRadius:0,pivot,circles:null,circleMode:false,complex:true,count,overlapping,tangent,contourMode};
+}
 function rotatePoint(p,a){const c=Math.cos(a),s=Math.sin(a);return{x:p.x*c-p.y*s,y:p.x*s+p.y*c}}
 function rotateAround(p,pivot,a){const q={x:p.x-pivot.x,y:p.y-pivot.y},r=rotatePoint(q,a);return{x:r.x+pivot.x,y:r.y+pivot.y}}
 function buildGeometry(){
- const v=values(),el=makeElement({...v,longArc:$('longArc').checked}),items=[];
+ const v=values(),complexMode=$('complexMode').checked;
+ const el=complexMode?makeComplexElement(v):makeElement({...v,longArc:$('longArc').checked}),items=[];
  const elementAngle=finite($('elementRotation').value,0)*Math.PI/180;
- const baseMidpoint={
-  x:(el.a.x+el.b.x)/2,
-  y:(el.a.y+el.b.y)/2
- };
-
- const pivot={
-  x:(el.tip.x+baseMidpoint.x)/2,
-  y:(el.tip.y+baseMidpoint.y)/2
- };
+ let pivot;
+ if(complexMode){
+  pivot=el.pivot;
+ }else{
+  const baseMidpoint={x:(el.a.x+el.b.x)/2,y:(el.a.y+el.b.y)/2};
+  pivot={x:(el.tip.x+baseMidpoint.x)/2,y:(el.tip.y+baseMidpoint.y)/2};
+ }
 //start
  const direction=$('mirror').checked?-1:1;
 
@@ -524,12 +599,34 @@ function createFilledElementRaster(points,displayScale,outlineWidth){
  octx.lineWidth=outlineWidth/Math.max(1e-6,displayScale);octx.lineJoin='round';octx.lineCap='round';octx.stroke();
  return{canvas:filled,outlineCanvas:outline,minX,minY,maxX,maxY,drawMinX:minX-pad/rs,drawMaxX:minX-pad/rs+W/rs,drawMinY:maxY+pad/rs-H/rs,drawMaxY:maxY+pad/rs,width:W,height:H,scale:rs,worldWidth:W/rs,worldHeight:H/rs,pad};
 }
-// Keep the expensive flood-fill result while geometry and effective raster scale stay unchanged.
-function getFilledElementRaster(points,displayScale,outlineWidth){
- const geometryKey=points.map(p=>`${p.x},${p.y}`).join(';');
+// Vollkreise: gemeinsame binäre Füllmaske (Union), aber jede Kreislinie separat.
+// Das Zeichnen in dieselbe opake Maske verhindert additive Verstärkung in Überlappungen.
+function createCircleUnionRaster(circles,displayScale,outlineWidth){
+ let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+ for(const c of circles){minX=Math.min(minX,c.x-c.r);maxX=Math.max(maxX,c.x+c.r);minY=Math.min(minY,c.y-c.r);maxY=Math.max(maxY,c.y+c.r)}
+ const bw=Math.max(1e-6,maxX-minX),bh=Math.max(1e-6,maxY-minY);
+ let rs=Math.min(6,Math.max(1,displayScale*1.5));
+ const estimated=(bw*rs+8)*(bh*rs+8);if(estimated>4000000)rs*=Math.sqrt(4000000/estimated);
+ const pad=Math.max(4,Math.ceil(outlineWidth*rs/Math.max(1e-6,displayScale)/2)+2);
+ const W=Math.max(8,Math.ceil(bw*rs)+pad*2),H=Math.max(8,Math.ceil(bh*rs)+pad*2);
+ const filled=document.createElement('canvas');filled.width=W;filled.height=H;
+ const fctx=filled.getContext('2d');fctx.setTransform(rs,0,0,-rs,pad-minX*rs,pad+maxY*rs);
+ fctx.fillStyle='#fff';
+ for(const c of circles){fctx.beginPath();fctx.arc(c.x,c.y,c.r,0,Math.PI*2);fctx.fill();}
+ const outline=document.createElement('canvas');outline.width=W;outline.height=H;
+ const octx=outline.getContext('2d');octx.setTransform(rs,0,0,-rs,pad-minX*rs,pad+maxY*rs);
+ octx.strokeStyle='#fff';octx.lineWidth=outlineWidth/Math.max(1e-6,displayScale);octx.lineJoin='round';
+ for(const c of circles){octx.beginPath();octx.arc(c.x,c.y,c.r,0,Math.PI*2);octx.stroke();}
+ return{canvas:filled,outlineCanvas:outline,minX,minY,maxX,maxY,drawMinX:minX-pad/rs,drawMaxX:minX-pad/rs+W/rs,drawMinY:maxY+pad/rs-H/rs,drawMaxY:maxY+pad/rs,width:W,height:H,scale:rs,worldWidth:W/rs,worldHeight:H/rs,pad};
+}
+// Keep the expensive raster result while geometry and effective raster scale stay unchanged.
+function getFilledElementRaster(el,displayScale,outlineWidth){
+ const geometryKey=el.circleMode
+  ?'circles:'+el.circles.map(c=>`${c.x},${c.y},${c.r}`).join(';')
+  :el.points.map(p=>`${p.x},${p.y}`).join(';');
  const key=geometryKey+'|'+Number(displayScale).toPrecision(9)+'|'+outlineWidth;
  if(rasterCache.key===key&&rasterCache.value){rasterCache.hits++;rasterCache.last='Cache-Treffer';return rasterCache.value}
- const raster=createFilledElementRaster(points,displayScale,outlineWidth);
+ const raster=el.circleMode?createCircleUnionRaster(el.circles,displayScale,outlineWidth):createFilledElementRaster(el.points,displayScale,outlineWidth);
  rasterCache.key=key;rasterCache.value=raster;rasterCache.misses++;rasterCache.last='neu berechnet';
  return raster;
 }
@@ -877,7 +974,7 @@ function drawFallback(g,t,w,h,raster){
  drawStats={vertices:0,triangles:0,failed:0};
 }
 function drawGuides(g,t,w,h){const c=$('overlay'),ctx=c.getContext('2d');ctx.clearRect(0,0,w,h);if(!$('showGuides').checked||!g.el.valid)return;const s=c.width/Math.max(1,$('stage').clientWidth);ctx.save();ctx.strokeStyle='rgba(70,90,110,.48)';ctx.lineWidth=s;ctx.setLineDash([6*s,5*s]);ctx.beginPath();ctx.arc(t.cx,t.cy,g.v.R*t.scale,0,TAU);ctx.stroke();ctx.setLineDash([]);ctx.beginPath();ctx.moveTo(t.cx,t.cy);ctx.lineTo(t.cx,t.cy-g.v.D*t.scale);ctx.stroke();ctx.fillStyle='#52687a';ctx.beginPath();ctx.arc(t.cx,t.cy,3*s,0,TAU);ctx.fill();ctx.restore()}
-function render(){const renderStart=performance.now();sizeCanvases();const g=buildGeometry(),w=$('glCanvas').width,h=$('glCanvas').height,t=fitTransform(g,w,h);let raster=null;lastGeometry=g;if(g.el.valid){raster=getFilledElementRaster(g.el.points,t.scale,clampInt($('outlineWidth').value,1,10,2));const useGL=!!gl;if(useGL){$('glCanvas').classList.remove('hidden');$('fallbackCanvas').classList.add('hidden');try{drawGL(g,t,w,h,raster)}catch(e){glError='WebGL-Komposition: '+e.message;$('glCanvas').classList.add('hidden');$('fallbackCanvas').classList.remove('hidden');drawFallback(g,t,w,h,raster)}}else{$('glCanvas').classList.add('hidden');$('fallbackCanvas').classList.remove('hidden');drawFallback(g,t,w,h,raster)}}else{$('glCanvas').classList.add('hidden');$('fallbackCanvas').classList.remove('hidden');drawFallback({...g,items:[]},t,w,h,{canvas:document.createElement('canvas'),drawMinX:0,drawMaxY:0,worldWidth:1,worldHeight:1});$('fallbackCanvas').getContext('2d').fillStyle=$('backgroundColor').value;$('fallbackCanvas').getContext('2d').fillRect(0,0,w,h);drawStats={vertices:0,triangles:0,failed:0}}
+function render(){const renderStart=performance.now();sizeCanvases();const g=buildGeometry(),w=$('glCanvas').width,h=$('glCanvas').height,t=fitTransform(g,w,h);let raster=null;lastGeometry=g;if(g.el.valid){raster=getFilledElementRaster(g.el,t.scale,clampInt($('outlineWidth').value,1,10,2));const useGL=!!gl;if(useGL){$('glCanvas').classList.remove('hidden');$('fallbackCanvas').classList.add('hidden');try{drawGL(g,t,w,h,raster)}catch(e){glError='WebGL-Komposition: '+e.message;$('glCanvas').classList.add('hidden');$('fallbackCanvas').classList.remove('hidden');drawFallback(g,t,w,h,raster)}}else{$('glCanvas').classList.add('hidden');$('fallbackCanvas').classList.remove('hidden');drawFallback(g,t,w,h,raster)}}else{$('glCanvas').classList.add('hidden');$('fallbackCanvas').classList.remove('hidden');drawFallback({...g,items:[]},t,w,h,{canvas:document.createElement('canvas'),drawMinX:0,drawMaxY:0,worldWidth:1,worldHeight:1});$('fallbackCanvas').getContext('2d').fillStyle=$('backgroundColor').value;$('fallbackCanvas').getContext('2d').fillRect(0,0,w,h);drawStats={vertices:0,triangles:0,failed:0}}
  drawGuides(g,t,w,h);
 
  const msg=[];
@@ -887,12 +984,12 @@ function render(){const renderStart=performance.now();sizeCanvases();const g=bui
  }else if(!g.arrangementValid){
    msg.push(g.arrangementError);
  }else{
-   msg.push(`Geometrisch gültig · ${g.v.N} Elemente · Außenfläche per Flood Fill bestimmt.`);
+   msg.push(g.el.complex?`Komplexe Form gültig · ${g.el.count} Kreise · ${g.el.contourMode==='circles'?'Kreisflächen vereinigt, Einzelkonturen erhalten':'gemeinsame Kreisbogenkontur'}.`:`Geometrisch gültig · ${g.v.N} Elemente · Außenfläche per Flood Fill bestimmt.`);
  }
 
  $('status').textContent=msg.join(' ');
  $('status').classList.toggle('error',!g.el.valid || !g.arrangementValid);$('diagnostics').textContent=`Renderer: ${$('glCanvas').classList.contains('hidden')?'Canvas-2D-Fallback':renderer}
-Elementvorlage: Flood Fill + Konturmaske im gemeinsamen Raster; 4er-Nachbarschaft
+Elementvorlage: ${g.el.complex?(g.el.circleMode?'Kreis-Union-Füllmaske + separate Kreis-Konturen':'Flood Fill + gemeinsame Kreisbogenkontur'):'Flood Fill + Konturmaske im gemeinsamen Raster; 4er-Nachbarschaft'}
 Füllmasken-Cache: ${rasterCache.last} · Treffer ${rasterCache.hits} · Neuberechnungen ${rasterCache.misses}\nWebGL-Ressourcen: ${glResources.allocations} Allokationen · ${glResources.textureUploads} Textur-Uploads · ${glResources.resizes} Größenanpassungen\nGPU-Element: Füll- und Konturmaske teilen Quad, UVs und transformierte Z-Ebene
 Deckkraft: ${$('opacity').value}% (pro Element)
 Farbverlauf: ${$('gradientEnabled').checked?'aktiv':'aus'}
@@ -905,8 +1002,27 @@ Konturpunkte: ${g.el.points.length}
 Flood-Fill-Textur: ${g.el.valid?`${raster.width} × ${raster.height} px bei ${raster.scale.toFixed(2)}×`:'–'}
 Canvas: ${w} × ${h} px
 Vorschau-Auflösung: ${$('previewQuality').selectedOptions[0].text} · effektiv ${renderScale.toFixed(2)}× CSS-Pixel
-Basiswinkel: ${(2*g.el.beta*180/Math.PI).toFixed(2)}°\nRenderzeit: ${(performance.now()-renderStart).toFixed(2)} ms`;
+Basiswinkel: ${g.el.complex?'–':(2*g.el.beta*180/Math.PI).toFixed(2)+'°'}\nRenderzeit: ${(performance.now()-renderStart).toFixed(2)} ms`;
 }
+function updateComplexUI(){
+ const active=$('complexMode').checked;
+ $('complexControls').hidden=!active;
+ $('baseLength').parentElement.hidden=active;
+ $('sideRadius').parentElement.hidden=active;
+ $('longArc').parentElement.hidden=active;
+ if(!active)return;
+ const n=clampInt($('complexCount').value,3,256,8);
+ $('complexCount').value=n;
+ const D=Math.max(0,Math.abs(finite($('tipDistance').value,100)));
+ const r=Math.max(0.5,Math.abs(finite($('baseArcRadius').value,130)));
+ const dHalf=(D+r)*Math.sin(Math.PI/n);
+ $('complexContourControl').hidden=dHalf>r+1e-7*Math.max(1,r,D+r);
+}
+$('complexMode').addEventListener('change',()=>{updateComplexUI();render()});
+$('complexCount').addEventListener('input',()=>{updateComplexUI();render()});
+$('complexContour').addEventListener('change',render);
+for(const id of ['tipDistance','baseArcRadius'])$(id).addEventListener('input',()=>{if($('complexMode').checked)updateComplexUI()});
+
 function bindPair(nid,rid){const n=$(nid),r=$(rid);n.addEventListener('input',()=>{if(n.value!==''){r.value=n.value;render()}});r.addEventListener('input',()=>{n.value=r.value;render()})}
 for(const [n,r] of [
  ['count','countRange'],
@@ -928,6 +1044,7 @@ $('radialGrowth').addEventListener('change',()=>{
 });
 
 updateRadialGrowthUI();
+updateComplexUI();
 
 function updateSpacingUI(){
   const mode=$('spacingMode').value;
@@ -950,7 +1067,7 @@ $('spacingMode').addEventListener('change',()=>{
 
 updateSpacingUI();//ende
 //hier Reset event listener
-$('reset').addEventListener('click',()=>{for(const[k,v]of Object.entries(defaults)){$(k).value=v;const range=$(k+'Range');if(range)range.value=v}for(const id of ['mirror','longArc','depthWeave'])$(id).checked=false;$('showGuides').checked=true;$('gradientEnabled').checked=false;$('gradientSymmetric').checked=false;$('previewQuality').value='1';$('blendMode').value='normal';$('opacity').value=100;$('opacityValue').textContent='100 %';$('elementRotation').value=0;$('rotationValue').textContent='0°';$('outlineWidth').value=2;$('outlineWidthValue').textContent='2 px';$('spacingMode').value='normal';$('spacingValue').value=30;updateSpacingUI();$('radialGrowth').checked=false;$('radialStep').value=1;$('autoFit').checked=true;updateRadialGrowthUI();render()});
+$('reset').addEventListener('click',()=>{for(const[k,v]of Object.entries(defaults)){$(k).value=v;const range=$(k+'Range');if(range)range.value=v}for(const id of ['mirror','longArc','depthWeave','complexMode'])$(id).checked=false;$('complexCount').value=8;$('complexContour').value='inner';updateComplexUI();$('showGuides').checked=true;$('gradientEnabled').checked=false;$('gradientSymmetric').checked=false;$('previewQuality').value='1';$('blendMode').value='normal';$('opacity').value=100;$('opacityValue').textContent='100 %';$('elementRotation').value=0;$('rotationValue').textContent='0°';$('outlineWidth').value=2;$('outlineWidthValue').textContent='2 px';$('spacingMode').value='normal';$('spacingValue').value=30;updateSpacingUI();$('radialGrowth').checked=false;$('radialStep').value=1;$('autoFit').checked=true;updateRadialGrowthUI();render()});
 
 $('showDiagnostics').addEventListener('change',()=> $('diagnostics').classList.toggle('show',$('showDiagnostics').checked));
 $('fullscreen').addEventListener('click',async()=>{try{if(!document.fullscreenElement)await $('stage').requestFullscreen();else await document.exitFullscreen()}catch(e){$('status').textContent='Vollbild nicht verfügbar: '+e.message}});
