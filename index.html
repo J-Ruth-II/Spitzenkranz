@@ -9,7 +9,7 @@
 <link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
-<title>Spitzenkranz</title>
+<title></title> 
 <style>
 :root{color-scheme:light;--bg:#f4f4f2;--panel:#fff;--ink:#202124;--muted:#666;--line:#d8d8d4;--accent:#315f91}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}main{max-width:1450px;margin:auto;padding:16px}header{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:0 0 12px}h1{font-size:1.45rem;margin:0}.version{font-size:.78rem;color:var(--muted)}.intro{color:var(--muted);margin:0 0 15px}.layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(290px,.8fr);gap:15px;align-items:start}.panel{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:14px;min-width:0}.panel h2{font-size:1.03rem;margin:0 0 11px}.stage{position:relative;width:100%;aspect-ratio:1;max-height:calc(100vh - 150px);min-height:320px;background:#fff;border:1px solid var(--line);border-radius:7px;overflow:hidden}.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}.stage #overlay{pointer-events:none}.controls{display:grid;gap:11px}.group{
@@ -64,7 +64,49 @@
 }
 .control{display:grid;grid-template-columns:minmax(0,1fr) 104px;gap:3px 10px;align-items:center;margin:0 0 8px}.control label{font-weight:550}.control input[type=number]{width:100%;padding:6px 7px;border:1px solid var(--line);border-radius:6px;font:inherit}.control input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--accent);margin:2px 0}.unit{font-size:.78rem;color:var(--muted);font-weight:400}.inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:7px 0}.inline label{font-weight:500}.inline input[type=color]{width:42px;height:30px;border:0;padding:0;background:transparent}.inline select{font:inherit;padding:5px;border:1px solid var(--line);border-radius:6px;background:#fff}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}button{border:1px solid var(--line);background:#fff;border-radius:7px;padding:7px 10px;font:inherit;cursor:pointer}button:hover{border-color:var(--accent)}button.primary{background:var(--accent);color:white;border-color:var(--accent)}.status{margin-top:10px;padding:8px 10px;border-radius:7px;background:#eef3f8;color:#284b70;font-size:.84rem;overflow-wrap:anywhere}.status.error{background:#fff0ed;color:#8a2c1c}.note{font-size:.82rem;color:var(--muted);margin:10px 0 0}.diag{display:none;margin-top:8px;padding:8px;background:#f2f2ef;border-radius:6px;font:12px/1.4 ui-monospace,monospace;white-space:pre-wrap}.diag.show{display:block}.check{display:flex;gap:7px;align-items:center;margin:7px 0}.check label{font-weight:500}.hidden{display:none!important}
 @media(max-width:850px){main{padding:10px}.layout{grid-template-columns:1fr}.stage{max-height:none;min-height:0}.panel{padding:11px}}
-@media(min-aspect-ratio:1/1) and (min-width:851px){.layout{grid-template-columns:minmax(0,1.5fr) minmax(300px,.8fr)}}
+@media(min-aspect-ratio:1/1) and (min-width:851px){
+
+ .layout{
+  grid-template-columns:minmax(0,1.5fr) minmax(300px,.8fr);
+ }
+
+ /* Linke Spalte bleibt innerhalb der Bildschirmhöhe */
+ .layout > .panel:first-child{
+  position:sticky;
+  top:12px;
+  align-self:start;
+
+  height:calc(100vh - 24px);
+  height:calc(100dvh - 24px);
+
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+ }
+
+ /* Vorschau nimmt den verfügbaren Restplatz ein */
+ .layout > .panel:first-child .stage{
+  flex:1 1 0;
+  min-height:0;
+  max-height:none;
+  aspect-ratio:auto;
+ }
+
+ /* Diese Elemente behalten ihre natürliche Höhe */
+ .layout > .panel:first-child > h2,
+ .layout > .panel:first-child > .view-controls,
+ .layout > .panel:first-child > .status,
+ .layout > .panel:first-child > .note{
+  flex-shrink:0;
+ }
+
+ /* Diagnose darf nicht unbegrenzt Platz beanspruchen */
+ .layout > .panel:first-child > .diag{
+  flex-shrink:0;
+  max-height:22vh;
+  overflow:auto;
+ }
+}
 
 .view-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:10px 0 12px}
 .view-controls button{min-height:34px;padding:5px 10px}
@@ -76,10 +118,10 @@
 </style>
 </head>
 <body><main>
-<header><h1>Spitzenkranz</h1><span class="version" id="versionLabel">Version 0.3.6 · 2026-12-10</span></header>
-<p class="intro">Geometrischer Kranz aus gleichmäßig angeordneten, kreisbogenbegrenzten Elementen.</p>
+<header><h1></h1></header>
+<p class="intro"></p>
 <div class="layout">
-<section class="panel"><h2>Vorschau</h2><div class="stage" id="stage"><canvas id="glCanvas"></canvas><canvas id="fallbackCanvas" class="hidden"></canvas><canvas id="overlay"></canvas></div><div class="view-controls" aria-label="Ansicht steuern">
+<section class="panel"><h2></h2><div class="stage" id="stage"><canvas id="glCanvas"></canvas><canvas id="fallbackCanvas" class="hidden"></canvas><canvas id="overlay"></canvas></div><div class="view-controls" aria-label="Ansicht steuern">
   <button type="button" id="zoomOut" title="Herauszoomen">−</button>
   <label for="zoomRange">Zoom</label>
   <input id="zoomRange" type="range" min="10" max="800" step="5" value="100">
@@ -87,8 +129,8 @@
   <button type="button" id="zoomIn" title="Hineinzoomen">+</button>
   <button type="button" id="fitView" title="Gesamte Komposition einpassen">Einpassen</button>
   <button type="button" id="resetView" title="Ansicht auf 100 % und Mitte zurücksetzen">Ansicht zurücksetzen</button>
-  <span class="view-hint">Mausrad: Zoom · Ziehen: Bild verschieben</span>
-</div><div id="status" class="status" role="status">Initialisiere Renderer …</div><div id="diagnostics" class="diag"></div><div class="actions"><button id="exportPng" class="primary">PNG exportieren</button><button id="exportSvg">SVG exportieren</button><button id="exportPdf">PDF / Drucken</button></div><p class="note">Die Elemente werden aus zwei Seitenkreisbögen und einem Basisbogen auf dem gedachten Innenkreis aufgebaut. Der Innenkreis selbst wird nicht gezeichnet.</p></section>
+  <span class="view-hint">scroll2Zoom · pull2pan</span>
+</div><div id="status" class="status" role="status">Initialisiere Renderer …</div><div id="diagnostics" class="diag"></div><p class="note"></p></section>
 <section class="panel"><h2>Einstellungen</h2><div class="controls">
 
 <details class="group" open>
@@ -265,6 +307,16 @@ Symmetrischer Verlauf
 
 </details>
 
+<details class="group">
+<summary>Export</summary>
+
+<div class="actions">
+<button id="exportPng" class="primary">PNG exportieren</button>
+<button id="exportSvg">SVG exportieren</button>
+<button id="exportPdf">PDF / Drucken</button>
+</div>
+
+</details>
 
 <details class="group">
 <summary>Werkzeuge</summary>
@@ -293,6 +345,7 @@ Symmetrischer Verlauf
 <button id="reset">Zurücksetzen</button>
 <button id="fullscreen">Vollbild</button>
 </div>
+<span class="version" id="versionLabel">Version 0.3.7 · 2026-12-10</span>
 
 </details>
 
@@ -1173,8 +1226,136 @@ function svgString(){
   if(!g.arrangementValid)
     throw Error(g.arrangementError);
 
-  const w=1200,h=1200,t=applyViewTransform(fitTransform(g,w,h,true),w,h,true),bg=$('backgroundColor').value;
-  let paths='';for(let i=0;i<g.items.length;i++){const p=screenPoints(g.items[i].points,t),fill=elementColor(i,g.items.length);paths+=`<path d="M ${p.map(q=>`${q.x.toFixed(3)} ${q.y.toFixed(3)}`).join(' L ')} Z" fill="${fill}" stroke="${$('outlineColor').value}" stroke-width="${clampInt($('outlineWidth').value,1,10,2)}" stroke-linejoin="round" opacity="${clampInt($('opacity').value,0,100,100)/100}"/>`}const mode=({normal:'normal',add:'plus-lighter',multiply:'multiply',difference:'difference'})[$('blendMode').value];return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200"><rect width="1200" height="1200" fill="${bg}"/><g style="mix-blend-mode:${mode}">${paths}</g></svg>`}
+  const w=1200,h=1200;
+  const t=applyViewTransform(fitTransform(g,w,h,true),w,h,true);
+
+  const bg=$('backgroundColor').value;
+  const outline=$('outlineColor').value;
+  const strokeWidth=clampInt($('outlineWidth').value,1,10,2);
+  const opacity=clampInt($('opacity').value,0,100,100)/100;
+
+  let shapes='';
+
+  for(let i=0;i<g.items.length;i++){
+    const item=g.items[i];
+    const fill=elementColor(i,g.items.length);
+
+    if(g.el.circleMode){
+
+      // Vollständige Kreise einzeln transformieren.
+      // Die Füllung wird gruppiert, damit Überlappungen
+      // innerhalb eines Elements nicht mehrfach Deckkraft addieren.
+
+      const pivot=g.pivot;
+      const pivotRadius=Math.hypot(pivot.x,pivot.y)||1;
+
+      const elementAngle=g.elementAngle;
+      const ec=Math.cos(elementAngle);
+      const es=Math.sin(elementAngle);
+
+      const angle=item.angle;
+      const c=Math.cos(angle);
+      const s=Math.sin(angle);
+
+      const radialOffset=item.radialOffset||0;
+
+      const rotatedPivot={
+        x:pivot.x*c-pivot.y*s,
+        y:pivot.x*s+pivot.y*c
+      };
+
+      const dx=radialOffset*rotatedPivot.x/pivotRadius;
+      const dy=radialOffset*rotatedPivot.y/pivotRadius;
+
+      let circles='';
+
+      for(const circle of g.el.circles){
+
+        // Elementrotation um den Konstruktions-Drehpunkt
+        const qx=circle.x-pivot.x;
+        const qy=circle.y-pivot.y;
+
+        const ex=qx*ec-qy*es+pivot.x;
+        const ey=qx*es+qy*ec+pivot.y;
+
+        // Anordnungsrotation um den Ursprung
+        const wx=ex*c-ey*s+dx;
+        const wy=ex*s+ey*c+dy;
+
+        // Umrechnung in SVG-Bildschirmkoordinaten
+        const cx=t.cx+wx*t.scale;
+        const cy=t.cy-wy*t.scale;
+        const r=circle.r*t.scale;
+
+        circles+=`
+          <circle
+            cx="${cx.toFixed(3)}"
+            cy="${cy.toFixed(3)}"
+            r="${r.toFixed(3)}"
+            fill="${fill}"
+            stroke="${outline}"
+            stroke-width="${strokeWidth}"
+          />
+        `;
+      }
+
+      // Ein Element besteht hier aus mehreren einzelnen Kreisen.
+      shapes+=`
+        <g opacity="${opacity}">
+          ${circles}
+        </g>
+      `;
+
+    }else{
+
+      // Normale und komplexe Kreisbogenkonturen
+      // bleiben geschlossene SVG-Pfade.
+
+      const p=screenPoints(item.points,t);
+
+      const d='M '+p.map(q=>
+        `${q.x.toFixed(3)} ${q.y.toFixed(3)}`
+      ).join(' L ')+' Z';
+
+      shapes+=`
+        <path
+          d="${d}"
+          fill="${fill}"
+          stroke="${outline}"
+          stroke-width="${strokeWidth}"
+          stroke-linejoin="round"
+          opacity="${opacity}"
+        />
+      `;
+    }
+  }
+
+  const mode=({
+    normal:'normal',
+    add:'plus-lighter',
+    multiply:'multiply',
+    difference:'difference'
+  })[$('blendMode').value];
+
+  return `
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="1200"
+      height="1200"
+      viewBox="0 0 1200 1200"
+    >
+      <rect
+        width="1200"
+        height="1200"
+        fill="${bg}"
+      />
+
+      <g style="mix-blend-mode:${mode}">
+        ${shapes}
+      </g>
+    </svg>
+  `;
+}
 function download(blob,name){const a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500)}
 $('exportSvg').addEventListener('click',()=>{try{download(new Blob([svgString()],{type:'image/svg+xml'}),'spitzenkranz.svg')}catch(e){$('status').textContent=e.message;$('status').classList.add('error')}});
 $('exportPng').addEventListener('click',()=>{render();const active=$('glCanvas').classList.contains('hidden')?$('fallbackCanvas'):$('glCanvas');const out=document.createElement('canvas');out.width=active.width;out.height=active.height;const c=out.getContext('2d');c.drawImage(active,0,0);if($('showGuides').checked)c.drawImage($('overlay'),0,0);out.toBlob(b=>{if(b)download(b,'spitzenkranz.png')})});
